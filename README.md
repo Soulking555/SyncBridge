@@ -1,0 +1,78 @@
+# SyncBridge
+
+**Intelligent E-Commerce System Integration Platform**
+
+SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
+
+> **Status: M1 of 10 built.** The infrastructure and shared library work. No business service exists yet. See [TASKS.md](TASKS.md).
+
+## What it is designed to demonstrate
+
+- Coordinating one business process across services that share no database
+- Reliable events, even when the message broker is down
+- Safe handling of duplicate requests, messages and webhooks
+- Refunds and cancellations when a later step fails
+- Retries, dead-letter handling and operator recovery
+- Signed webhooks, with reconciliation when one goes missing
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C[Client] --> O[Order Service]
+    O -->|event| Q{{RabbitMQ}}
+    Q --> E[Integration Engine]
+    E --> P[Payment Service]
+    P -->|webhook| E
+    E --> I[Inventory Service]
+    E --> U[Customer Service]
+    E --> O
+    D[Dashboard] --> E
+```
+
+| Component | Technology |
+|---|---|
+| Order and Customer Services | FastAPI, MongoDB |
+| Inventory and Payment Services | FastAPI, PostgreSQL |
+| Integration Engine | FastAPI, RabbitMQ worker, PostgreSQL |
+| Dashboard | React, Vite, TypeScript |
+| Cache | Redis |
+| Local environment | Docker Compose |
+
+Payments are simulated. The system never handles real money or card data.
+
+## Getting started
+
+You need Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14.
+
+```powershell
+uv sync
+uv run python scripts/create_env.py
+docker compose up -d --wait
+```
+
+The second command creates `.env` with random passwords. The third starts PostgreSQL, MongoDB, RabbitMQ and Redis. MongoDB uses port 27018 so that it does not clash with a local installation. If another port is in use, change it in `.env`.
+
+| Command | Purpose |
+|---|---|
+| `docker compose ps` | Show status |
+| `docker compose stop` | Stop, keeping data |
+| `uv run python -m pytest -m "not infrastructure"` | Fast tests |
+| `uv run python -m pytest -m infrastructure` | Container tests, in a separate temporary stack |
+| `uv run ruff check .` | Lint |
+| `uv run ruff format .` | Format |
+
+Passwords are applied when a database is first created. Changing one in `.env` later does not change it in an existing database.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Requirements, components, workflow, failure handling, security |
+| [Decisions](docs/DECISIONS.md) | Technical choices and open questions |
+| [Database schema](docs/DATABASE_SCHEMA.md) | Collections, tables and constraints |
+| [API](docs/API_DOCUMENTATION.md) | Endpoints, errors and webhook format |
+| [Testing strategy](docs/TESTING_STRATEGY.md) | Test levels and required scenarios |
+| [Roadmap](ROADMAP.md) | Milestones |
+| [Tasks](TASKS.md) | Current progress |
+| [Changelog](CHANGELOG.md) | Implementation history |

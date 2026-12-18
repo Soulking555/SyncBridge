@@ -1,0 +1,279 @@
+# Database Schema
+
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1.
+
+## Conventions
+
+- IDs are UUID strings, created by the service that owns the record.
+- Times are UTC. PostgreSQL uses `timestamptz`; MongoDB uses dates.
+- Money is an integer in the smallest currency unit, named `*_minor`.
+- Records refer to other services by ID only. No foreign key crosses a database.
+- PostgreSQL changes use Alembic migrations. MongoDB indexes are created at service startup.
+
+| Database | Engine | Owner | Milestone |
+|---|---|---|---|
+| `customers_db` | MongoDB | Customer Service | M2 |
+| `inventory_db` | PostgreSQL | Inventory Service | M3 |
+| `orders_db` | MongoDB | Order Service | M4 |
+| `payments_db` | PostgreSQL | Payment Service | M5 |
+| `integration_db` | PostgreSQL | Integration Engine | M6 |
+
+## customers_db (MongoDB)
+
+### `customers`
+
+```json
+{
+  "_id": "uuid",
+  "email": "ada@example.com",
+  "name": "Ada Example",
+  "phone": "+10000000000",
+  "address": { "line1": "", "line2": null, "city": "", "region": "", "postal_code": "", "country": "US" },
+  "created_at": "date",
+  "updated_at": "date"
+}
+```
+
+Emails are stored in lower case. Indexes: unique `email`; `(created_at desc, _id)` for listing.
+
+### `customer_orders`
+
+A summary of each confirmed order, written by the Engine.
+
+```json
+{
+  "_id": "uuid",
+  "customer_id": "uuid",
+  "order_id": "uuid",
+  "total_minor": 4998,
+  "currency": "USD",
+  "confirmed_at": "date"
+}
+```
+
+Index: unique `(customer_id, order_id)`.
+
+Order count and total spent are calculated from this collection. Storing running totals instead would count an order twice if the sync were repeated.
+
+## orders_db (MongoDB)
+
+### `orders`
+
+```json
+{
+  "_id": "uuid",
+  "idempotency_key": "client value",
+  "request_hash": "sha256",
+  "customer": { "id": "uuid", "name": "Ada Example", "email": "ada@example.com" },
+  "items": [
+    { "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 2499, "line_total_minor": 4998 }
+  ],
+  "total_minor": 4998,
+  "currency": "USD",
+  "payment_token": "tok_success",
+  "status": "pending",
+  "cancellation_reason": null,
+  "status_history": [ { "status": "pending", "at": "date" } ],
+  "correlation_id": "uuid",
+  "outbox": [
+    { "event_id": "uuid", "event_type": "order.created", "payload": {}, "published_at": null }
+  ],
+  "has_unpublished_events": true,
+  "created_at": "date",
+  "updated_at": "date"
+}
+```
+
+Customer and product details are copied deliberately: an order must show what was true when it was placed.
+
+Status changes:
+
+```text
+pending → paid → confirmed
+pending → cancelled
+paid    → cancelled
+```
+
+Indexes: unique `idempotency_key`; `(customer.id, created_at desc)`; `(status, created_at desc)`; partial index on `has_unpublished_events` where it is `true`.
+
+## inventory_db (PostgreSQL)
+
+### `products`
+
+| Column | Type | Rules |
+|---|---|---|
+| `sku` | varchar(64) | Primary key |
+| `name` | varchar(200) | Required |
+| `unit_price_minor` | bigint | `>= 0` |
+| `currency` | char(3) | Required |
+| `is_active` | boolean | Default `true` |
+| `created_at`, `updated_at` | timestamptz | Required |
+
+### `stock_levels`
+
+| Column | Type | Rules |
+|---|---|---|
+| `sku` | varchar(64) | Primary key, references `products` |
+| `on_hand` | integer | `>= 0` |
+| `reorder_level` | integer | `>= 0`, default 0 |
+| `updated_at` | timestamptz | Required |
+
+### `stock_deductions`
+
+One row per order, making deductions idempotent.
+
+| Column | Type | Rules |
+|---|---|---|
+| `order_id` | uuid | Primary key |
+| `request_hash` | char(64) | Detects reuse with different items |
+| `items` | jsonb | Requested SKUs and quantities |
+| `status` | varchar(16) | `applied` or `rejected` |
+| `rejection_details` | jsonb | SKUs that were short; null when applied |
+| `created_at` | timestamptz | Required |
+
+Rejections are saved too, so a repeated request gets the same answer even if stock has since arrived. Otherwise a duplicate message could deduct stock for an order that is being refunded.
+
+### `stock_movements`
+
+Append-only history. The sum of `quantity_delta` for a SKU always equals its `on_hand`.
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `sku` | varchar(64) | References `products` |
+| `quantity_delta` | integer | Not 0 |
+| `reason` | varchar(32) | `initial`, `restock`, `correction`, `order` |
+| `reference` | varchar(100) | Order ID or adjustment idempotency key |
+| `created_at` | timestamptz | Required |
+
+Constraint: unique `(sku, reason, reference)`. Index: `(sku, created_at desc)`.
+
+**Deduction, in one transaction:**
+
+1. Insert the `stock_deductions` row. If the order ID exists, return its saved result.
+2. For each item in SKU order: `UPDATE stock_levels SET on_hand = on_hand - :qty WHERE sku = :sku AND on_hand >= :qty`.
+3. If every update matched a row, add the movements and commit as `applied`.
+4. If any did not, undo the stock changes (savepoint) and commit as `rejected`.
+
+The condition in step 2 prevents overselling when orders compete. A fixed SKU order prevents deadlocks.
+
+## payments_db (PostgreSQL)
+
+### `payments`
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `order_id` | uuid | Unique: one payment per order |
+| `request_hash` | char(64) | Detects reuse with different values |
+| `amount_minor` | bigint | `> 0` |
+| `currency` | char(3) | Required |
+| `payment_token` | varchar(32) | Simulated token |
+| `status` | varchar(16) | `pending`, `succeeded`, `failed`, `refunded` |
+| `failure_code` | varchar(64) | For example `card_declined` |
+| `settle_after` | timestamptz | When the simulator decides the result |
+| `correlation_id` | uuid | Required |
+| `created_at`, `updated_at`, `refunded_at` | timestamptz | `refunded_at` may be null |
+
+Index: partial on `settle_after` where `status = 'pending'`.
+
+### `webhook_deliveries`
+
+| Column | Type | Rules |
+|---|---|---|
+| `event_id` | uuid | Primary key; unchanged when resent |
+| `payment_id` | uuid | References `payments` |
+| `event_type` | varchar(32) | `payment.succeeded` or `payment.failed` |
+| `payload` | jsonb | Required |
+| `status` | varchar(16) | `pending`, `delivered`, `exhausted`, `suppressed` |
+| `attempts` | integer | Default 0 |
+| `next_attempt_at` | timestamptz | Null when finished |
+| `last_response_code` | integer | May be null |
+| `created_at`, `delivered_at` | timestamptz | `delivered_at` may be null |
+
+Index: partial on `next_attempt_at` where `status = 'pending'`.
+
+The payment result and its webhook row are saved in one transaction.
+
+## integration_db (PostgreSQL)
+
+### `workflows`
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `order_id` | uuid | Unique: one workflow per order |
+| `customer_id` | uuid | Required |
+| `payment_id` | uuid | Null until payment is requested |
+| `correlation_id` | uuid | Indexed |
+| `status` | varchar(20) | `in_progress`, `awaiting_payment`, `compensating`, `completed`, `cancelled`, `failed` |
+| `failed_from` | varchar(20) | State to return to on operator retry |
+| `outcome_reason` | varchar(64) | For example `insufficient_stock` |
+| `awaiting_since` | timestamptz | Used by reconciliation |
+| `started_at`, `updated_at`, `finished_at` | timestamptz | `finished_at` may be null |
+
+Indexes: `(status, updated_at)`; `(started_at desc, id)`.
+
+### `workflow_steps`
+
+Current state of each step.
+
+| Column | Type | Rules |
+|---|---|---|
+| `workflow_id` | uuid | References `workflows` |
+| `step` | varchar(32) | See below |
+| `status` | varchar(16) | `pending`, `succeeded`, `failed` |
+| `attempts` | integer | Default 0 |
+| `last_error` | varchar(500) | Sanitized |
+| `started_at`, `finished_at` | timestamptz | May be null |
+
+Primary key: `(workflow_id, step)`.
+
+Steps: `payment_requested`, `payment_settled`, `order_marked_paid`, `stock_deducted`, `order_confirmed`, `customer_synced`. Compensation: `payment_refunded`, `order_cancelled`.
+
+### `activity_log`
+
+Append-only record of each attempt.
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | bigint identity | Primary key |
+| `workflow_id` | uuid | References `workflows` |
+| `step` | varchar(32) | May be null for workflow-level entries |
+| `target_service` | varchar(32) | May be null |
+| `outcome` | varchar(16) | `succeeded`, `retrying`, `failed`, `skipped` |
+| `attempt` | integer | Required |
+| `duration_ms` | integer | May be null |
+| `message` | varchar(500) | Sanitized |
+| `created_at` | timestamptz | Required |
+
+Indexes: `(workflow_id, id)`; `(created_at desc)`.
+
+### `webhook_events`
+
+| Column | Type | Rules |
+|---|---|---|
+| `event_id` | uuid | Primary key: rejects duplicates |
+| `event_type` | varchar(32) | Required |
+| `payload` | jsonb | Required |
+| `received_at` | timestamptz | Required |
+| `published_at` | timestamptz | Null until RabbitMQ confirms |
+
+### `failed_messages`
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `event_id` | uuid | Null if unreadable |
+| `workflow_id` | uuid | Null if not identifiable |
+| `source_queue` | varchar(100) | Required |
+| `body` | text | Original message |
+| `error` | varchar(500) | Sanitized |
+| `attempts` | integer | Required |
+| `status` | varchar(16) | `open` or `retried` |
+| `failed_at`, `retried_at` | timestamptz | `retried_at` may be null |
+| `retried_by` | varchar(100) | Operator name |
+
+Index: `(status, failed_at desc)`.
+
+Data retention is out of scope; old records are not deleted automatically.

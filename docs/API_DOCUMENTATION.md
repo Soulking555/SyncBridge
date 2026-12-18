@@ -1,0 +1,231 @@
+# API Documentation
+
+Status: **approved contract**, not built yet except the shared error, authentication and health behaviour. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+
+## Common rules
+
+**Base URLs (local):** `http://localhost:<port>/api/v1`
+
+| Service | Port |
+|---|---|
+| Order | 8001 |
+| Customer | 8002 |
+| Payment | 8003 |
+| Inventory | 8004 |
+| Integration Engine | 8005 |
+
+**Headers**
+
+| Header | Use |
+|---|---|
+| `X-API-Key` | Identifies the calling service or client |
+| `X-Correlation-ID` | Optional UUID; generated if missing and always returned |
+| `Idempotency-Key` | Required where marked; 1–100 characters |
+
+**Callers:** `external-client` (Postman), `order-service`, `integration-engine`. Each has its own key.
+
+**Lists** use `?limit=` (default 20, maximum 100) and `?cursor=`, and return:
+
+```json
+{ "items": [], "next_cursor": null }
+```
+
+**Errors** always have this form:
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_STOCK",
+    "message": "One or more items are not available in the requested quantity.",
+    "details": [{ "sku": "KB-001", "requested": 5, "available": 2 }],
+    "correlation_id": "uuid"
+  }
+}
+```
+
+| Status | Meaning |
+|---|---|
+| 400 | Malformed request or missing required header |
+| 401 | Missing or invalid credentials |
+| 403 | Caller is not allowed to use this operation |
+| 404 | Not found |
+| 409 | Conflict with current state, or an idempotency key reused with different data |
+| 422 | Validation failed |
+| 429 | Too many requests |
+| 503 | A required dependency is unavailable |
+
+**Idempotency:** repeating a request with the same key and content returns the original result. Different content returns `409 IDEMPOTENCY_CONFLICT`.
+
+**Health (no key, no `/api/v1` prefix):** `GET /health/live`, `GET /health/ready`.
+
+## Customer Service
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/customers` | external-client | Create; `409 EMAIL_EXISTS` |
+| GET | `/customers` | external-client, integration-engine | List |
+| GET | `/customers/{id}` | all | Read |
+| PATCH | `/customers/{id}` | external-client | Update supplied fields |
+| GET | `/customers/{id}/order-summary` | external-client, integration-engine | Order count, total spent, last order date |
+| PUT | `/customers/{id}/orders/{order_id}` | integration-engine | Save an order summary (idempotent) |
+
+```json
+POST /customers
+{
+  "email": "ada@example.com",
+  "name": "Ada Example",
+  "phone": "+10000000000",
+  "address": { "line1": "1 Example St", "city": "Springfield", "region": "IL", "postal_code": "62701", "country": "US" }
+}
+```
+
+## Inventory Service
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/products` | external-client | Create with initial stock; `409 SKU_EXISTS` |
+| GET | `/products?skus=A,B` | all | List, or look up to 50 SKUs |
+| GET | `/products/{sku}` | all | Read product and stock |
+| PATCH | `/products/{sku}` | external-client | Change name, price, reorder level or active flag |
+| POST | `/products/{sku}/stock-adjustments` | external-client | Add or remove stock; needs `Idempotency-Key` |
+| GET | `/products/{sku}/stock-movements` | external-client | Stock history |
+| POST | `/stock-deductions` | integration-engine | Deduct an order's items: all or none |
+| GET | `/stock-deductions/{order_id}` | integration-engine | Read the saved result |
+
+```json
+POST /stock-deductions
+{ "order_id": "uuid", "items": [{ "sku": "KB-001", "quantity": 2 }] }
+```
+
+`200` with status `applied`, or `409 INSUFFICIENT_STOCK`. The order ID is the idempotency key, and both results are permanent for that order.
+
+## Order Service
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/orders` | external-client, integration-engine | Place an order; needs `Idempotency-Key` |
+| GET | `/orders` | external-client, integration-engine | List; filter by `status`, `customer_id` |
+| GET | `/orders/{id}` | external-client, integration-engine | Read |
+| PATCH | `/orders/{id}/status` | integration-engine | Change status |
+
+```json
+POST /orders
+{
+  "customer_id": "uuid",
+  "items": [{ "sku": "KB-001", "quantity": 2 }],
+  "payment_token": "tok_success"
+}
+```
+
+```json
+201 Created
+{
+  "id": "uuid",
+  "status": "pending",
+  "customer": { "id": "uuid", "name": "Ada Example", "email": "ada@example.com" },
+  "items": [{ "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 2499, "line_total_minor": 4998 }],
+  "total_minor": 4998,
+  "currency": "USD",
+  "cancellation_reason": null,
+  "created_at": "2026-12-18T10:00:00Z"
+}
+```
+
+- 1–50 items, each SKU once, quantity 1–1000. The total must be greater than zero.
+- The client never sends prices.
+- `201` means the order was *accepted*, not that it was paid.
+- Errors: `422 CUSTOMER_NOT_FOUND`, `422 PRODUCT_UNAVAILABLE`, `503 DEPENDENCY_UNAVAILABLE`.
+- Stock is not checked here; that happens during processing.
+
+```json
+PATCH /orders/{id}/status
+{ "status": "cancelled", "reason": "payment_declined" }
+```
+
+`reason` is required for `cancelled`. Setting the current status again succeeds without a change. An invalid change returns `409 INVALID_STATUS_TRANSITION`.
+
+## Payment Service (simulated)
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/payments` | integration-engine | Start a payment; returns `202 pending` |
+| GET | `/payments/{id}` | integration-engine | Read |
+| GET | `/payments?order_id=` | integration-engine | Find by order (reconciliation) |
+| POST | `/payments/{id}/refund` | integration-engine | Refund in full (idempotent) |
+
+```json
+POST /payments
+{ "order_id": "uuid", "amount_minor": 4998, "currency": "USD", "payment_token": "tok_success" }
+```
+
+The order ID is the idempotency key. Refunding a payment that has not succeeded returns `409 PAYMENT_NOT_REFUNDABLE`.
+
+**Test tokens**
+
+| Token | Behaviour |
+|---|---|
+| `tok_success` | Succeeds after about 1 second |
+| `tok_declined` | Declined |
+| `tok_delayed` | Succeeds after 15 seconds |
+| `tok_duplicate_webhook` | Succeeds and sends the webhook twice |
+| `tok_no_webhook` | Succeeds but sends no webhook, to demonstrate reconciliation |
+
+## Payment webhook
+
+`POST /api/v1/webhooks/payments` on the Engine. Authenticated by signature, not API key.
+
+```text
+X-SyncBridge-Signature: t=1797588000,v1=<hex HMAC-SHA256 of "{t}.{raw body}">
+```
+
+```json
+{
+  "event_id": "uuid",
+  "event_type": "payment.succeeded",
+  "occurred_at": "2026-12-18T10:00:01Z",
+  "correlation_id": "uuid",
+  "data": { "payment_id": "uuid", "order_id": "uuid", "amount_minor": 4998, "currency": "USD", "failure_code": null }
+}
+```
+
+| Response | Meaning |
+|---|---|
+| 202 | Stored and published, or already processed |
+| 401 | Bad or expired signature |
+| 422 | Invalid content |
+| 503 | Could not store or publish; send again |
+
+Failed deliveries are retried after 5 s, 30 s, 2 min and 10 min. Each attempt is signed with a new timestamp but keeps the same `event_id`.
+
+## Integration Engine: operator API
+
+Every endpoint except sign-in needs the session cookie.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/auth/login` | Sign in and set the cookie; `429` after repeated failures |
+| POST | `/auth/logout` | Clear the cookie |
+| GET | `/auth/me` | Current operator |
+| GET | `/monitoring/summary?window=24h` | Counts by status, success rate, average duration, open failures |
+| GET | `/monitoring/services` | Health of every service and RabbitMQ |
+| GET | `/workflows` | List; filter by `status`, `order_id` |
+| GET | `/workflows/{id}` | Workflow, steps and activity log |
+| GET | `/failed-messages` | List; filter by `status` |
+| POST | `/failed-messages/{id}/retry` | Return the message to its queue; `409` if already retried |
+| GET | `/demo/options` | Customers, products and test tokens for the demo form |
+| POST | `/demo/orders` | Forward an order to Order Service; needs `Idempotency-Key` |
+
+```json
+GET /workflows/{id}
+{
+  "id": "uuid",
+  "order_id": "uuid",
+  "status": "completed",
+  "outcome_reason": null,
+  "correlation_id": "uuid",
+  "started_at": "2026-12-18T10:00:00Z",
+  "finished_at": "2026-12-18T10:00:03Z",
+  "steps": [{ "step": "payment_requested", "status": "succeeded", "attempts": 1, "last_error": null }],
+  "activity": [{ "step": "payment_requested", "target_service": "payment-service", "outcome": "succeeded", "attempt": 1, "duration_ms": 42, "message": "Payment accepted", "created_at": "2026-12-18T10:00:00Z" }]
+}
+```

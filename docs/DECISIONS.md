@@ -1,0 +1,150 @@
+# Technical Decisions
+
+Each entry records what was chosen, why, and what it costs. Statuses: **Proposed** (awaiting approval), **Accepted**, **Superseded**. Accepted entries are not rewritten; a new entry replaces them.
+
+ADR-001 to ADR-013 were **Accepted** on 2026-12-18. Later entries state their own status.
+
+## Questions from planning
+
+Q1 was answered on 2026-12-18: the project moved to `C:\dev\SyncBridge`. For Q2 to Q4, the design was approved with the recommended option. The owner can still change each one before the milestone that needs it.
+
+| # | Question | Recommended | Alternative | Needed by |
+|---|---|---|---|---|
+| Q1 | Where should the project live? It was inside OneDrive, which would sync `.git`, `.venv` and `node_modules` and can lock files during installs and commits | Move to a folder outside OneDrive, such as `C:\dev\SyncBridge`, and back up through GitHub | Stay, and accept possible sync problems | M1 |
+| Q2 | Take payment before or after securing stock? | Payment first, as in the brief. Simpler, but a customer can be charged and then refunded | Reserve stock, pay, then commit or release. Closer to real shops, but adds reservations and expiry | M3 |
+| Q3 | Where do payment and integration records live? The brief assigns databases only to customers, orders and inventory | PostgreSQL, in their own databases (ADR-004) | MongoDB | M5 |
+| Q4 | Which currency should prices use? | USD | Any other single currency | M3 |
+
+## ADR-001: Independent services in one repository
+
+**Decision:** five FastAPI services with separate databases, in a single Git repository.
+
+**Why:** the project is about integrating independent systems, so they must actually be independent. One repository keeps setup, review and cross-service changes simple.
+
+**Rejected:** a modular monolith is simpler and is often the better choice for a small product, but it would leave nothing to integrate. Separate repositories add overhead with no benefit for one developer.
+
+**Cost:** more containers, more configuration, and failures between services that must be handled.
+
+## ADR-002: Orchestration by a central engine
+
+**Decision:** the Integration Engine directs each workflow step. Services do not react to each other's events.
+
+**Why:** the brief calls for a central engine. One place holds the state of every order, which makes monitoring, retries and compensation straightforward.
+
+**Rejected:** choreography, where services respond to each other's events. It has looser coupling, but no component knows the overall state of an order.
+
+**Cost:** the Engine knows every service's API, and orders wait while it is down. Durable queues mean they resume afterwards.
+
+## ADR-003: Store outgoing order events inside the order document
+
+**Decision:** Order Service saves the order and its unpublished event in one MongoDB document. A background relay publishes the event and marks it as sent.
+
+**Why:** saving an order and then publishing can fail between the two, leaving an order nobody processes. MongoDB writes to a single document are atomic, so both are saved or neither is. This is the *transactional outbox* pattern.
+
+**Rejected:** a separate outbox collection, which needs multi-document transactions and therefore a MongoDB replica set.
+
+**Cost:** an event can be published twice, so consumers must be idempotent.
+
+## ADR-004: PostgreSQL for payments and integration records
+
+**Decision:** Payment Service and the Engine use PostgreSQL, in databases separate from inventory.
+
+**Why:** both depend on unique constraints, conditional updates and relational queries. PostgreSQL is already in the stack.
+
+**Cost:** extends the brief. See Q3.
+
+## ADR-005: At-least-once delivery with idempotent operations
+
+**Decision:** accept duplicate messages, and make repeated operations harmless through durable unique keys.
+
+| Operation | Key |
+|---|---|
+| Create order | Client's `Idempotency-Key` |
+| Create payment | Order ID |
+| Refund | Payment ID |
+| Deduct stock | Order ID |
+| Receive webhook | Event ID |
+| Sync customer | Customer ID + order ID |
+
+**Why:** exactly-once delivery between independent systems is not practical. These keys are stored in the databases, not in Redis, because losing them could repeat a charge.
+
+## ADR-006: Payment results arrive by webhook
+
+**Decision:** creating a payment returns `202 pending`. The result arrives later as a signed webhook. A reconciliation job checks for payments whose webhook never arrived.
+
+**Why:** this is how real gateways behave, and webhooks are a required integration style. Any webhook can be lost, so relying on them alone would leave orders stuck.
+
+**Cost:** more states and timing cases to test.
+
+## ADR-007: Delayed retries with RabbitMQ queues
+
+**Decision:** use time-limited queues for retry delays and a dead-letter queue for exhausted messages.
+
+**Why:** delays survive restarts and need no extra software.
+
+**Rejected:** sleeping in the worker blocks other messages. The RabbitMQ delayed-message plugin needs a custom image. Celery is a task queue rather than an event integration layer, and would hide the mechanics this project is meant to demonstrate.
+
+## ADR-008: The dashboard talks only to the Engine
+
+**Decision:** the browser calls one API. The Engine forwards demo orders to Order Service.
+
+**Why:** service keys stay out of the browser, and only one service needs operator sign-in.
+
+**Cost:** the Engine has a small demo endpoint outside its core purpose.
+
+## ADR-009: The dashboard polls for updates
+
+**Decision:** refresh every few seconds.
+
+**Why:** simple and robust, and fast enough for monitoring.
+
+**Rejected for now:** WebSockets and server-sent events, which add connection handling without a clear need.
+
+## ADR-010: Redis holds no critical data
+
+**Decision:** use Redis for short-lived caches and sign-in attempt counters only.
+
+**Why:** the system stays correct if Redis is empty or unavailable.
+
+**Cost:** a price may be up to 60 seconds old when an order is placed. The price used is stored on the order.
+
+## ADR-011: Libraries
+
+| Need | Choice | Reason |
+|---|---|---|
+| Python version | 3.12 (changed by ADR-014) | Broad library support; already installed |
+| Package management | uv workspace | One lockfile for all services |
+| MongoDB | PyMongo async API | Official driver; Motor is deprecated in its favour |
+| PostgreSQL | SQLAlchemy 2 (async), asyncpg, Alembic | Standard, with versioned migrations |
+| RabbitMQ | aio-pika | Async, with publisher confirms |
+| HTTP client | HTTPX (changed by ADR-014) | Async; its mock transport also covers tests |
+| Configuration | pydantic-settings | Validates configuration at startup |
+| JWT | PyJWT | Small and focused |
+| Password hashing | Python's `hashlib.scrypt` | No dependency |
+| Linting and formatting | Ruff | One tool for both |
+| Dashboard | React, Vite, TypeScript, React Router, TanStack Query | TanStack Query handles polling, caching and error states |
+| Dashboard tests | Vitest, React Testing Library | Integrates with Vite |
+
+Exact versions are chosen and locked in the milestone that first needs each library. Any other runtime dependency needs its own entry here.
+
+## ADR-012: Small shared library
+
+**Decision:** `syncbridge-common` contains only technical code: settings, logging, error format, API key checks, the event envelope and webhook signing.
+
+**Why:** these must behave identically everywhere. Business models are excluded, because sharing them would tie the services together.
+
+## ADR-013: Money as integers
+
+**Decision:** store amounts as integers in the smallest currency unit (for example, cents), next to a currency code.
+
+**Why:** floating-point numbers cannot represent most decimal amounts exactly.
+
+## ADR-014: Python 3.14 and HTTPX2
+
+**Status:** Accepted, 2026-12-18. Changes two rows of ADR-011. Reported to the owner at the end of M1.
+
+**Decision:** use Python 3.14 from python.org, and HTTPX2 in place of HTTPX.
+
+**Why:** Windows Smart App Control on the development computer blocks the installed Python 3.12, which is unsigned. The installed Python 3.14 is signed by the Python Software Foundation, so it runs without weakening that protection. HTTPX2 is the maintained successor to HTTPX, and FastAPI's test client now asks for it.
+
+**Cost:** programs generated inside `.venv` may be blocked as well, so commands use `python -m pytest` rather than `pytest`.

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run python -m pytest -m "not infrastructure" --cov
+      - run: uv run python -m pytest -m infrastructure
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The secret scan covers the whole history.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check dependencies for known vulnerabilities
+        run: |
+          uv export --locked --all-packages --no-emit-workspace --format requirements-txt --output-file requirements-audit.txt
+          uvx --from pip-audit python -m pip_audit --requirement requirements-audit.txt --disable-pip
+      - name: Check for committed secrets
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
