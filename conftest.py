@@ -3,6 +3,7 @@
 It uses its own project name, ports, secrets and volumes, so development data is untouched.
 """
 
+import logging
 import os
 import secrets
 import subprocess
@@ -35,6 +36,16 @@ def run_compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[
     )
 
 
+@pytest.fixture(autouse=True)
+def keep_logging_configuration():
+    """Building an application replaces the log handlers."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield
+    root.handlers[:] = handlers
+    root.setLevel(level)
+
+
 @pytest.fixture(scope="session")
 def env() -> dict[str, str]:
     clean = {name: value for name, value in os.environ.items() if name not in SECRETS}
@@ -46,6 +57,7 @@ def env() -> dict[str, str]:
         "RABBITMQ_UI_HOST_PORT": "55673",
         "REDIS_HOST_PORT": "56379",
         "CUSTOMER_SERVICE_HOST_PORT": "58002",
+        "INVENTORY_SERVICE_HOST_PORT": "58004",
     }
 
 

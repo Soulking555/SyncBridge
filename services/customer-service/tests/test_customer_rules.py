@@ -1,6 +1,5 @@
 """Behaviour that is decided before the database is reached, so no database is needed."""
 
-import base64
 import logging
 import uuid
 
@@ -9,6 +8,7 @@ from customer_service.main import build_app
 from customer_service.settings import CustomerSettings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from syncbridge_common.pagination import encode_cursor
 from syncbridge_common.settings import ConfigurationError, load_settings
 
 KEYS = {
@@ -17,17 +17,8 @@ KEYS = {
     "integration-engine": "e" * 32,
 }
 CUSTOMER = {"email": "ada@example.com", "name": "Ada Example"}
-SUMMARY = {"total_minor": 4998, "currency": "USD", "confirmed_at": "2026-12-18T10:00:00Z"}
+SUMMARY = {"total_minor": 4998, "currency": "INR", "confirmed_at": "2026-12-18T10:00:00Z"}
 ID = str(uuid.uuid4())
-
-
-@pytest.fixture(autouse=True)
-def keep_logging_configuration():
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
 
 
 @pytest.fixture
@@ -117,7 +108,7 @@ def test_invalid_update_is_rejected(client, change):
         {"total_minor": 49.98},
         {"total_minor": "4998"},
         {"total_minor": 2**63},
-        {"currency": "EUR"},
+        {"currency": "USD"},
         {"confirmed_at": "2026-12-18T10:00:00"},
         {"email": "ada@example.com"},
     ],
@@ -128,7 +119,7 @@ def test_invalid_order_summary_is_rejected(client, change):
     assert response.status_code == 422
 
 
-CURSOR_WITHOUT_ZONE = base64.urlsafe_b64encode(f"2026-01-01T00:00:00|{ID}".encode()).decode()
+CURSOR_WITHOUT_ZONE = encode_cursor("2026-01-01T00:00:00", ID)
 
 
 @pytest.mark.parametrize(

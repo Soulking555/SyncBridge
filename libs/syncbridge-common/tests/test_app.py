@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -32,15 +31,6 @@ def settings() -> ServiceSettings:
             "external-client": SecretStr(CLIENT_KEY),
         },
     )
-
-
-@pytest.fixture(autouse=True)
-def keep_logging_configuration():
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
 
 
 def add_routes(app: FastAPI) -> None:

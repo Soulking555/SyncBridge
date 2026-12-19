@@ -1,6 +1,5 @@
 """HTTP endpoints of the Customer Service."""
 
-import base64
 import uuid
 from datetime import datetime
 from typing import Annotated
@@ -8,7 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from syncbridge_common.auth import require_caller
-from syncbridge_common.errors import AppError, error_response
+from syncbridge_common.errors import error_response
+from syncbridge_common.pagination import decode_cursor, encode_cursor
 
 from customer_service.models import (
     Customer,
@@ -48,20 +48,11 @@ async def handle_customer_error(request: Request, error: CustomerError) -> JSONR
     return error_response(*ERRORS[type(error)])
 
 
-def encode_cursor(position: Position) -> str:
-    created_at, customer_id = position
-    return base64.urlsafe_b64encode(f"{created_at.isoformat()}|{customer_id}".encode()).decode()
-
-
-def decode_cursor(cursor: str) -> Position:
-    try:
-        created_at, _, customer_id = base64.urlsafe_b64decode(cursor).decode().partition("|")
-        position = datetime.fromisoformat(created_at), str(uuid.UUID(customer_id))
-        if position[0].tzinfo is None:
-            raise ValueError("the time has no zone")
-    except ValueError:
-        raise AppError(422, "INVALID_CURSOR", "The cursor is not valid.") from None
-    return position
+def parse_position(created_at: str, customer_id: str) -> Position:
+    moment = datetime.fromisoformat(created_at)
+    if moment.tzinfo is None:
+        raise ValueError("the time has no zone")
+    return moment, str(uuid.UUID(customer_id))
 
 
 def get_service(request: Request) -> CustomerService:
@@ -88,11 +79,11 @@ async def list_customers(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> CustomerPage:
-    after = decode_cursor(cursor) if cursor else None
+    after = decode_cursor(cursor, parse_position) if cursor else None
     customers, last = await service.list(limit, after)
     return CustomerPage(
         items=[CustomerResponse.model_validate(customer) for customer in customers],
-        next_cursor=encode_cursor(last) if last else None,
+        next_cursor=encode_cursor(last[0].isoformat(), last[1]) if last else None,
     )
 
 

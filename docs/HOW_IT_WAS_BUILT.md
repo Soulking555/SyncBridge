@@ -2,7 +2,7 @@
 
 This guide explains each step taken so far and why. You don't need programming experience to follow it. It is updated after every milestone.
 
-**Progress:** planning and the first two building milestones are finished. Eight milestones are still to come.
+**Progress:** planning and the first three building milestones are finished. Seven milestones are still to come.
 
 ## What is SyncBridge?
 
@@ -81,6 +81,38 @@ This is the first real part of the shop. It can:
 | Every caller needs a key, and each key allows only certain actions | For example, only the coordinator may record orders |
 | Names and emails are kept out of the logs | Logs are often read by many people and tools |
 
+## Step 4: Build the Inventory Service (Milestone 3)
+
+This is the warehouse keeper. It can:
+
+- add products with a price, and change their details
+- add stock when a delivery arrives, or correct a wrong count
+- show the history of every change, like a bank statement for stock
+- take the items of an order off the shelf
+
+Prices are in Indian rupees. The system counts in **paise**, so ₹499.00 is saved as 49900. Whole numbers avoid the tiny rounding mistakes computers make with decimals.
+
+**Rules it follows:**
+
+| Rule | Why |
+|---|---|
+| Never sell more than we have, even if many orders arrive at the same moment | Otherwise a customer pays for something we don't have |
+| Take all the items of an order, or none | Nobody wants half an order |
+| Taking the same order twice only counts once | Messages sometimes arrive twice |
+| If the answer was "not enough stock", it stays that way for that order | The customer may already be getting a refund, even if new stock arrives later |
+
+**How does it avoid selling the last item twice?** Imagine one key to the storeroom. Whoever arrives first takes the key, checks the shelf, takes the item and returns the key. The next person then sees an empty shelf and is told "sorry".
+
+**How we built it:**
+
+1. **Changed the currency** from US dollars to Indian rupees everywhere, as the owner decided.
+2. **Wrote the tests first**, and saw them fail.
+3. **Built the service** in the same three layers as before: waiter, chef and storekeeper.
+4. **Added "migrations".** These are numbered instructions for building and changing the database tables, so every computer ends up with the same ones.
+5. **Made 12 orders fight over one last item.** Exactly one got it, every time.
+6. **Broke the rules on purpose again.** One test turned out to be too easy to pass, so we made it stricter.
+7. **Switched off its database, then switched it back on.** It recovered by itself and lost nothing.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -88,13 +120,13 @@ This is the first real part of the shop. It can:
 | Windows security blocked one version of Python | Used a newer, digitally signed version, and left the security on |
 | This computer already had its own MongoDB and PostgreSQL | Left them alone, and gave SyncBridge's copies different port numbers (like different door numbers) |
 | A Docker download was cut off | Ran it again |
+| Windows security blocked part of a database tool | Used the official version of the tool that doesn't contain that part, and left the security on |
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
 
 ## What comes next
 
 | Milestone | In simple terms |
 |---|---|
-| 3. Inventory | Count stock, and never sell what we don't have |
 | 4. Orders | Accept orders without losing any |
 | 5. Payments | Pretend to take payments |
 | 6. Coordinator | Connect all the parts, so an order goes from start to finish |
@@ -119,7 +151,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do. To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, and <http://localhost:8004/docs> for the Inventory Service. To stop it all and keep your data:
 
 ```powershell
 docker compose stop
@@ -133,6 +165,7 @@ docker compose stop
 | **Service** | A program that does one job for other programs |
 | **Database** | Where information is kept safely |
 | **Container** | A sealed box that holds a program and everything it needs |
+| **SKU** | A short code that identifies a product, such as `KB-001` |
 | **Port** | A numbered door that a program listens at |
 | **Test** | A program that checks another program |
 | **Git and GitHub** | The history of the project, and the website that stores a copy |

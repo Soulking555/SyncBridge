@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, built so far: the common rules and the Customer Service. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules, Customer Service and Inventory Service. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -21,6 +21,8 @@ Status: **approved contract**, built so far: the common rules and the Customer S
 | `X-API-Key` | Identifies the calling service or client |
 | `X-Correlation-ID` | Optional UUID; generated if missing and always returned |
 | `Idempotency-Key` | Required where marked; 1–100 characters |
+
+**Money** is in Indian rupees, as whole paise: `249900` is ₹2,499.00.
 
 **Callers:** `external-client` (Postman), `order-service`, `integration-engine`. Each has its own key.
 
@@ -86,14 +88,14 @@ POST /customers
 
 ```json
 PUT /customers/{id}/orders/{order_id}
-{ "total_minor": 4998, "currency": "USD", "confirmed_at": "2026-12-18T10:00:00Z" }
+{ "total_minor": 499800, "currency": "INR", "confirmed_at": "2026-12-18T10:00:00Z" }
 ```
 
 Repeating this returns the saved summary. Sending different content for the same order returns `409 IDEMPOTENCY_CONFLICT`.
 
 ```json
 GET /customers/{id}/order-summary
-{ "customer_id": "uuid", "order_count": 1, "total_spent_minor": 4998, "currency": "USD", "last_order_at": "2026-12-18T10:00:00Z" }
+{ "customer_id": "uuid", "order_count": 1, "total_spent_minor": 499800, "currency": "INR", "last_order_at": "2026-12-18T10:00:00Z" }
 ```
 
 ## Inventory Service
@@ -114,7 +116,25 @@ POST /stock-deductions
 { "order_id": "uuid", "items": [{ "sku": "KB-001", "quantity": 2 }] }
 ```
 
-`200` with status `applied`, or `409 INSUFFICIENT_STOCK`. The order ID is the idempotency key, and both results are permanent for that order.
+`200` with status `applied`, or `409 INSUFFICIENT_STOCK` listing each short item. The order ID is the idempotency key, and both results are permanent for that order. An unknown SKU counts as having no stock. A product marked inactive can still be deducted, because its order was already accepted.
+
+```json
+POST /products
+{ "sku": "KB-001", "name": "Keyboard", "unit_price_minor": 249900, "initial_stock": 10, "reorder_level": 3 }
+```
+
+- SKUs use capital letters, digits, `.`, `_` and `-`, up to 64 characters. The service sets the currency.
+- A lookup with `?skus=` leaves out SKUs that do not exist. An invalid list returns `422 INVALID_SKUS`.
+- Products are listed by SKU, and movements newest first.
+
+```json
+POST /products/{sku}/stock-adjustments
+{ "quantity_delta": 5, "reason": "restock" }
+```
+
+- `reason` is `restock` (adds only) or `correction` (adds or removes).
+- Returns the stock movement with `201`, also when repeated. A key belongs to one product.
+- Errors: `404 PRODUCT_NOT_FOUND`, `409 INSUFFICIENT_STOCK`, `409 STOCK_LIMIT_EXCEEDED` (above 1,000,000,000).
 
 ## Order Service
 
@@ -140,9 +160,9 @@ POST /orders
   "id": "uuid",
   "status": "pending",
   "customer": { "id": "uuid", "name": "Ada Example", "email": "ada@example.com" },
-  "items": [{ "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 2499, "line_total_minor": 4998 }],
-  "total_minor": 4998,
-  "currency": "USD",
+  "items": [{ "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 249900, "line_total_minor": 499800 }],
+  "total_minor": 499800,
+  "currency": "INR",
   "cancellation_reason": null,
   "created_at": "2026-12-18T10:00:00Z"
 }
@@ -172,7 +192,7 @@ PATCH /orders/{id}/status
 
 ```json
 POST /payments
-{ "order_id": "uuid", "amount_minor": 4998, "currency": "USD", "payment_token": "tok_success" }
+{ "order_id": "uuid", "amount_minor": 499800, "currency": "INR", "payment_token": "tok_success" }
 ```
 
 The order ID is the idempotency key. Refunding a payment that has not succeeded returns `409 PAYMENT_NOT_REFUNDABLE`.
@@ -201,7 +221,7 @@ X-SyncBridge-Signature: t=1797588000,v1=<hex HMAC-SHA256 of "{t}.{raw body}">
   "event_type": "payment.succeeded",
   "occurred_at": "2026-12-18T10:00:01Z",
   "correlation_id": "uuid",
-  "data": { "payment_id": "uuid", "order_id": "uuid", "amount_minor": 4998, "currency": "USD", "failure_code": null }
+  "data": { "payment_id": "uuid", "order_id": "uuid", "amount_minor": 499800, "currency": "INR", "failure_code": null }
 }
 ```
 

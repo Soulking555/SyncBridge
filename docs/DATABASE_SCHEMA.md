@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, and the `customers_db` collections in M2.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, and the `inventory_db` tables in M3.
 
 ## Conventions
 
@@ -45,8 +45,8 @@ A summary of each confirmed order, written by the Engine.
   "_id": "uuid",
   "customer_id": "uuid",
   "order_id": "uuid",
-  "total_minor": 4998,
-  "currency": "USD",
+  "total_minor": 499800,
+  "currency": "INR",
   "confirmed_at": "date"
 }
 ```
@@ -66,10 +66,10 @@ Order count and total spent are calculated from this collection. Storing running
   "request_hash": "sha256",
   "customer": { "id": "uuid", "name": "Ada Example", "email": "ada@example.com" },
   "items": [
-    { "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 2499, "line_total_minor": 4998 }
+    { "sku": "KB-001", "name": "Keyboard", "quantity": 2, "unit_price_minor": 249900, "line_total_minor": 499800 }
   ],
-  "total_minor": 4998,
-  "currency": "USD",
+  "total_minor": 499800,
+  "currency": "INR",
   "payment_token": "tok_success",
   "status": "pending",
   "cancellation_reason": null,
@@ -125,8 +125,7 @@ One row per order, making deductions idempotent.
 | Column | Type | Rules |
 |---|---|---|
 | `order_id` | uuid | Primary key |
-| `request_hash` | char(64) | Detects reuse with different items |
-| `items` | jsonb | Requested SKUs and quantities |
+| `items` | jsonb | SKU to quantity. Also detects reuse of an order ID with different items |
 | `status` | varchar(16) | `applied` or `rejected` |
 | `rejection_details` | jsonb | SKUs that were short; null when applied |
 | `created_at` | timestamptz | Required |
@@ -151,11 +150,11 @@ Constraint: unique `(sku, reason, reference)`. Index: `(sku, created_at desc)`.
 **Deduction, in one transaction:**
 
 1. Insert the `stock_deductions` row. If the order ID exists, return its saved result.
-2. For each item in SKU order: `UPDATE stock_levels SET on_hand = on_hand - :qty WHERE sku = :sku AND on_hand >= :qty`.
-3. If every update matched a row, add the movements and commit as `applied`.
-4. If any did not, undo the stock changes (savepoint) and commit as `rejected`.
+2. Lock the stock rows of every item, in SKU order (`SELECT ... FOR UPDATE`).
+3. If every item has enough stock, deduct it, add the movements and commit as `applied`.
+4. Otherwise commit as `rejected`, with each shortage.
 
-The condition in step 2 prevents overselling when orders compete. A fixed SKU order prevents deadlocks.
+The locks make competing orders take turns, which prevents overselling. A fixed SKU order prevents deadlocks. `CHECK (on_hand >= 0)` is a second barrier.
 
 ## payments_db (PostgreSQL)
 

@@ -55,7 +55,7 @@ class UpdateCustomer(Request):
 
 class SaveOrder(Request):
     total_minor: Minor
-    currency: Literal["USD"]
+    currency: Literal["INR"]
     confirmed_at: AwareDatetime
 
 

@@ -1,5 +1,11 @@
 name: syncbridge
 
+# Every service knows the key of each caller.
+x-api-keys: &api-keys >-
+  {"external-client": "${EXTERNAL_CLIENT_API_KEY:?Set EXTERNAL_CLIENT_API_KEY in .env}",
+  "order-service": "${ORDER_SERVICE_API_KEY:?Set ORDER_SERVICE_API_KEY in .env}",
+  "integration-engine": "${INTEGRATION_ENGINE_API_KEY:?Set INTEGRATION_ENGINE_API_KEY in .env}"}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -89,10 +95,7 @@ services:
       HOST: 0.0.0.0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       MONGO_URL: mongodb://customers_user:${CUSTOMERS_DB_PASSWORD}@mongo:27017/customers_db
-      API_KEYS: >-
-        {"external-client": "${EXTERNAL_CLIENT_API_KEY:?Set EXTERNAL_CLIENT_API_KEY in .env}",
-        "order-service": "${ORDER_SERVICE_API_KEY:?Set ORDER_SERVICE_API_KEY in .env}",
-        "integration-engine": "${INTEGRATION_ENGINE_API_KEY:?Set INTEGRATION_ENGINE_API_KEY in .env}"}
+      API_KEYS: *api-keys
     ports:
       - "127.0.0.1:${CUSTOMER_SERVICE_HOST_PORT:-8002}:8002"
     depends_on:
@@ -104,6 +107,32 @@ services:
         - python
         - -c
         - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8002/health/ready", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  inventory-service:
+    build:
+      context: .
+      dockerfile: services/inventory-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://inventory_user:${INVENTORY_DB_PASSWORD}@postgres:5432/inventory_db
+      API_KEYS: *api-keys
+    ports:
+      - "127.0.0.1:${INVENTORY_SERVICE_HOST_PORT:-8004}:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8004/health/ready", timeout=4)
       interval: 5s
       timeout: 5s
       retries: 10

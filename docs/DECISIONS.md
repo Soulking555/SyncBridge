@@ -6,14 +6,14 @@ ADR-001 to ADR-013 were **Accepted** on 2026-12-18. Later entries state their ow
 
 ## Questions from planning
 
-Q1 was answered on 2026-12-18: the project moved to `C:\dev\SyncBridge`. For Q2 to Q4, the design was approved with the recommended option. The owner can still change each one before the milestone that needs it.
+Q1 was answered on 2026-12-18: the project moved to `C:\dev\SyncBridge`. On 2026-12-19 the owner chose Indian rupees for Q4 and started M3 with payment first (Q2). Q3 was approved with the recommended option and can still change before M5.
 
 | # | Question | Recommended | Alternative | Needed by |
 |---|---|---|---|---|
 | Q1 | Where should the project live? It was inside OneDrive, which would sync `.git`, `.venv` and `node_modules` and can lock files during installs and commits | Move to a folder outside OneDrive, such as `C:\dev\SyncBridge`, and back up through GitHub | Stay, and accept possible sync problems | M1 |
 | Q2 | Take payment before or after securing stock? | Payment first, as in the brief. Simpler, but a customer can be charged and then refunded | Reserve stock, pay, then commit or release. Closer to real shops, but adds reservations and expiry | M3 |
 | Q3 | Where do payment and integration records live? The brief assigns databases only to customers, orders and inventory | PostgreSQL, in their own databases (ADR-004) | MongoDB | M5 |
-| Q4 | Which currency should prices use? | USD | Any other single currency | M3 |
+| Q4 | Which currency should prices use? **Answer: INR** (ADR-016) | USD | Any other single currency | M3 |
 
 ## ADR-001: Independent services in one repository
 
@@ -160,3 +160,25 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | Saving an order again with different content returns `409`, rather than replacing it | A confirmed order should not change, so a difference means something is wrong and should be noticed |
 | Only `USD` is accepted in order summaries | Totals in mixed currencies would be meaningless. It follows Q4, and is set in `models.py` and `schemas.py` if the answer changes |
 | PostgreSQL uses port 5433 on the host | A local PostgreSQL installation already uses 5432 |
+
+## ADR-016: Indian rupees
+
+**Status:** Accepted, 2026-12-19, chosen by the owner. Replaces the USD row of ADR-015.
+
+**Decision:** every amount is in Indian rupees (`INR`), stored as whole paise. ₹499.00 is `49900`.
+
+**Why:** one currency keeps totals meaningful, and ADR-013 already stores money as integers in the smallest unit.
+
+**Cost:** each service states the currency itself, because business rules do not belong in the shared library (ADR-012). Changing it later means changing each service and converting saved amounts.
+
+## ADR-017: Inventory Service details
+
+**Status:** Accepted, 2026-12-19. Reported to the owner at the end of M3.
+
+| Decision | Why |
+|---|---|
+| Lock an order's stock rows, check them, then deduct. The design used conditional updates and a savepoint | Equally safe, with less to undo, and the reported shortages are exactly what was checked |
+| Compare the saved items when an order ID is reused, instead of a hash | The items are stored anyway, so a hash adds nothing |
+| Stock adjustments use the same lock | Two simultaneous requests with one key then take turns, and the second returns the first's result |
+| Migrations run when the service starts | One command still starts everything. With several copies of the service, they would need to run once, separately |
+| On Windows, SQLAlchemy's official package without compiled files | Smart App Control blocks the compiled ones. Docker and CI use the usual, faster package. The address in `pyproject.toml` names a version, so update it together with the lock file |

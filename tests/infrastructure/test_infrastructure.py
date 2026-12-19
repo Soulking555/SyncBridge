@@ -37,6 +37,7 @@ def test_all_services_are_healthy(stack):
         "rabbitmq": "healthy",
         "redis": "healthy",
         "customer-service": "healthy",
+        "inventory-service": "healthy",
     }
 
 

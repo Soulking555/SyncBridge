@@ -30,13 +30,13 @@ SyncBridge is a portfolio project that integrates independent e-commerce systems
 - Inside a service: `api` → `service` → `repository`. Business rules do not import FastAPI or database drivers.
 - `libs/syncbridge-common` holds technical code only, never business models.
 - The dashboard calls only the Engine API.
-- Money is an integer in minor units. Times are UTC. IDs are UUIDs.
+- Money is Indian rupees, as an integer in paise. Times are UTC. IDs are UUIDs.
 - Logs contain IDs, never personal data or secrets.
 - Payments are simulated. Never add real payment processing or card fields.
 
 ## Stack
 
-Python 3.14, FastAPI, Pydantic, MongoDB, PostgreSQL, RabbitMQ, Redis, React, Vite, TypeScript, Docker Compose, Pytest. Library choices are in ADR-011 and ADR-014.
+Python 3.14, FastAPI, Pydantic, MongoDB, PostgreSQL, RabbitMQ, Redis, React, Vite, TypeScript, Docker Compose, Pytest. Library choices are in ADR-011, ADR-014 and ADR-017.
 
 ## Commands
 

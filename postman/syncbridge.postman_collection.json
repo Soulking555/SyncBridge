@@ -217,7 +217,7 @@
             "url": "{{customer_url}}/customers/{{customer_id}}/orders/{{order_id}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"USD\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
+              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"INR\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -254,7 +254,7 @@
             "url": "{{customer_url}}/customers/{{customer_id}}/orders/{{order_id}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"USD\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
+              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"INR\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -317,7 +317,519 @@
             "url": "{{customer_url}}/customers/{{customer_id}}/orders/{{order_id}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"USD\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
+              "raw": "{\n  \"total_minor\": 4998,\n  \"currency\": \"INR\",\n  \"confirmed_at\": \"2026-12-18T10:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inventory Service",
+      "item": [
+        {
+          "name": "Create product (price in paise)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"sku\", \"KB-\" + pm.variables.replaceIn(\"{{$guid}}\").slice(0, 8).toUpperCase());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Stock is 10\", () => pm.expect(pm.response.json().on_hand).to.eql(10));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Keyboard\",\n  \"unit_price_minor\": 249900,\n  \"initial_stock\": 10,\n  \"reorder_level\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Duplicate SKU is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error is SKU_EXISTS\", () => pm.expect(pm.response.json().error.code).to.eql(\"SKU_EXISTS\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Other\",\n  \"unit_price_minor\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Look up products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Only the existing one\", () => pm.expect(pm.response.json().items).to.have.length(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products?skus={{sku}},NONE"
+          }
+        },
+        {
+          "name": "Change price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Price changed\", () => pm.expect(pm.response.json().unit_price_minor).to.eql(199900));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"unit_price_minor\": 199900\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Restock",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"adjustment_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{adjustment_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}/stock-adjustments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity_delta\": 5,\n  \"reason\": \"restock\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Repeat the same restock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{adjustment_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}/stock-adjustments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity_delta\": 5,\n  \"reason\": \"restock\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Restock counted once",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Stock is 15\", () => pm.expect(pm.response.json().on_hand).to.eql(15));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        },
+        {
+          "name": "Deduct an order (Engine)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"stock_order_id\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/stock-deductions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{stock_order_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Repeat the same deduction (Engine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/stock-deductions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{stock_order_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Deduction counted once",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Stock is 13\", () => pm.expect(pm.response.json().on_hand).to.eql(13));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        },
+        {
+          "name": "Too many is rejected (Engine)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"stock_order_id\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error is INSUFFICIENT_STOCK\", () => pm.expect(pm.response.json().error.code).to.eql(\"INSUFFICIENT_STOCK\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/stock-deductions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{stock_order_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 1000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Read the rejection (Engine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Rejected\", () => pm.expect(pm.response.json().status).to.eql(\"rejected\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/stock-deductions/{{stock_order_id}}"
+          }
+        },
+        {
+          "name": "Stock history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Three movements\", () => pm.expect(pm.response.json().items).to.have.length(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}/stock-movements"
+          }
+        },
+        {
+          "name": "Client may not deduct stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error is FORBIDDEN\", () => pm.expect(pm.response.json().error.code).to.eql(\"FORBIDDEN\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{inventory_url}}/stock-deductions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{stock_order_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -352,6 +864,22 @@
     },
     {
       "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "inventory_url",
+      "value": "http://localhost:8004/api/v1"
+    },
+    {
+      "key": "sku",
+      "value": ""
+    },
+    {
+      "key": "adjustment_key",
+      "value": ""
+    },
+    {
+      "key": "stock_order_id",
       "value": ""
     }
   ]

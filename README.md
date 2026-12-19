@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M2 of 10 built.** The infrastructure and Customer Service work. The other services do not exist yet. See [TASKS.md](TASKS.md).
+> **Status: M3 of 10 built.** The infrastructure, Customer Service and Inventory Service work. The other services do not exist yet. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 
@@ -39,7 +39,7 @@ flowchart LR
 | Cache | Redis |
 | Local environment | Docker Compose |
 
-Payments are simulated. The system never handles real money or card data.
+Payments are simulated. The system never handles real money or card data. Prices are in Indian rupees, stored as whole paise.
 
 ## Getting started
 
@@ -51,7 +51,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the Customer Service, whose API page is at <http://localhost:8002/docs>.
+The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8002/docs> (customers) and <http://localhost:8004/docs> (inventory).
 
 PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with local installations. If another port is in use, change it in `.env`.
 

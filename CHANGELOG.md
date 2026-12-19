@@ -16,9 +16,15 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Dockerfile and Compose entry, Postman collection, and tests against a real MongoDB.
   - `create_env.py` adds new settings to an existing `.env` without changing the rest.
   - `docs/HOW_IT_WAS_BUILT.md`, a guide to the project in simple terms.
+- 2026-12-19: M3 Inventory Service:
+  - Products, stock adjustments and stock history.
+  - Stock deduction for an order: all items or none, once per order, and never below zero.
+  - First database migrations, Dockerfile and Compose entry, Postman requests, and tests against a real PostgreSQL.
+  - Shared paging cursors in `syncbridge-common`.
 
 ### Changed
 
 - 2026-12-18: Project moved out of OneDrive to `C:\dev\SyncBridge`.
 - 2026-12-18: Python 3.14 instead of 3.12, and HTTPX2 instead of HTTPX (ADR-014).
 - 2026-12-19: PostgreSQL uses port 5433 instead of 5432 on the host, to avoid a local installation.
+- 2026-12-19: Amounts are in Indian rupees instead of US dollars (ADR-016). Order summaries in other currencies are rejected.

@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M2, Customer Service. Built and verified; waiting for owner review before M3.
+**Current milestone:** M3, Inventory Service. Built and verified; waiting for owner review before M4.
 **Last updated:** 2026-12-19
 
 | Status | Meaning |
@@ -53,6 +53,24 @@ Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
 | M2-7 | Tests proven to catch faults | Completed | With rules broken in a temporary copy, 7 tests failed |
 | M2-8 | Simple project guide and updated documents | Completed | `docs/HOW_IT_WAS_BUILT.md` |
 
-## M3 to M10
+M2 passed on GitHub for commit `bae05e6` (run 50471905753).
+
+## M3: Inventory Service
+
+Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M3-1 | Switch amounts to Indian rupees | Completed | Full run: 243 passed, 96% coverage |
+| M3-2 | Products: create, read, list, look up and update | Completed | Full run |
+| M3-3 | Stock adjustments and history | Completed | Full run; after every test, stock equals the sum of its movements |
+| M3-4 | Atomic, idempotent stock deduction | Completed | Full run, including 12 simultaneous orders for one last unit: exactly one succeeds |
+| M3-5 | First Alembic migration | Completed | Full run: applied, reversed and reapplied; matches the code's tables |
+| M3-6 | Dockerfile and Compose entry | Completed | All six containers healthy; returns 503 while PostgreSQL is stopped, then recovers; data kept after a restart |
+| M3-7 | Postman requests | Completed | Run with Newman: 23 requests, 38 checks, 0 failures |
+| M3-8 | Tests proven to catch faults | Completed | Five rules broken one at a time in a temporary copy; tests failed each time. The last-unit test was strengthened as a result |
+| M3-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
+
+## M4 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

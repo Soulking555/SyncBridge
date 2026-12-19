@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-CURRENCY = "USD"
+CURRENCY = "INR"
 
 
 @dataclass(frozen=True)

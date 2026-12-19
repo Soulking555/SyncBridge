@@ -1,6 +1,5 @@
 """The service against a real MongoDB."""
 
-import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -25,7 +24,7 @@ ADDRESS = {
     "postal_code": "62701",
     "country": "US",
 }
-SUMMARY = {"total_minor": 4998, "currency": "USD", "confirmed_at": "2026-12-18T10:00:00Z"}
+SUMMARY = {"total_minor": 4998, "currency": "INR", "confirmed_at": "2026-12-18T10:00:00Z"}
 
 
 @pytest.fixture
@@ -42,8 +41,6 @@ def mongo_url(stack) -> str:
 
 @pytest.fixture
 def api(stack, mongo_url):
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
     settings = CustomerSettings(
         service_name="customer-service",
         api_keys={
@@ -55,8 +52,6 @@ def api(stack, mongo_url):
     with TestClient(build_app(settings), base_url="http://testserver/api/v1") as client:
         client.headers["X-API-Key"] = stack["EXTERNAL_CLIENT_API_KEY"]
         yield client
-    root.handlers[:] = handlers
-    root.setLevel(level)
 
 
 @pytest.fixture
@@ -177,7 +172,7 @@ def test_summary_is_zero_before_any_order(api):
         "customer_id": customer["id"],
         "order_count": 0,
         "total_spent_minor": 0,
-        "currency": "USD",
+        "currency": "INR",
         "last_order_at": None,
     }
 
