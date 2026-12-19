@@ -31,6 +31,9 @@ services:
 
   mongo:
     image: mongo:8.0
+    # The image's first-time setup runs a temporary server on 27017. A different port here
+    # means that the real one never finds its port still in use.
+    command: ["mongod", "--port", "27018"]
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
@@ -38,13 +41,13 @@ services:
       CUSTOMERS_DB_PASSWORD: ${CUSTOMERS_DB_PASSWORD:?Set CUSTOMERS_DB_PASSWORD in .env}
       ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?Set ORDERS_DB_PASSWORD in .env}
     ports:
-      - "127.0.0.1:${MONGO_HOST_PORT:-27018}:27017"
+      - "127.0.0.1:${MONGO_HOST_PORT:-27018}:27018"
     volumes:
       - mongo-data:/data/db
       - ./infra/mongo/init.js:/docker-entrypoint-initdb.d/init.js:ro
     healthcheck:
       # The container's own hostname only answers after first-time setup has finished.
-      test: ["CMD-SHELL", "mongosh --host $$HOSTNAME --quiet --eval 'db.runCommand({ping: 1}).ok'"]
+      test: ["CMD-SHELL", "mongosh --host $$HOSTNAME --port 27018 --quiet --eval 'db.runCommand({ping: 1}).ok'"]
       interval: 10s
       timeout: 10s
       retries: 10
@@ -94,7 +97,7 @@ services:
     environment:
       HOST: 0.0.0.0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      MONGO_URL: mongodb://customers_user:${CUSTOMERS_DB_PASSWORD}@mongo:27017/customers_db
+      MONGO_URL: mongodb://customers_user:${CUSTOMERS_DB_PASSWORD}@mongo:27018/customers_db
       API_KEYS: *api-keys
     ports:
       - "127.0.0.1:${CUSTOMER_SERVICE_HOST_PORT:-8002}:8002"
@@ -133,6 +136,38 @@ services:
         - python
         - -c
         - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8004/health/ready", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MONGO_URL: mongodb://orders_user:${ORDERS_DB_PASSWORD}@mongo:27018/orders_db
+      RABBITMQ_URL: amqp://syncbridge:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CUSTOMER_SERVICE_URL: http://customer-service:8002
+      INVENTORY_SERVICE_URL: http://inventory-service:8004
+      SERVICE_API_KEY: ${ORDER_SERVICE_API_KEY}
+      API_KEYS: *api-keys
+    ports:
+      - "127.0.0.1:${ORDER_SERVICE_HOST_PORT:-8001}:8001"
+    # Only MongoDB is needed to accept orders.
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8001/health/ready", timeout=4)
       interval: 5s
       timeout: 5s
       retries: 10

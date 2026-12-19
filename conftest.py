@@ -56,6 +56,7 @@ def env() -> dict[str, str]:
         "RABBITMQ_HOST_PORT": "55672",
         "RABBITMQ_UI_HOST_PORT": "55673",
         "REDIS_HOST_PORT": "56379",
+        "ORDER_SERVICE_HOST_PORT": "58001",
         "CUSTOMER_SERVICE_HOST_PORT": "58002",
         "INVENTORY_SERVICE_HOST_PORT": "58004",
     }

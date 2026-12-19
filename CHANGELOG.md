@@ -21,6 +21,12 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Stock deduction for an order: all items or none, once per order, and never below zero.
   - First database migrations, Dockerfile and Compose entry, Postman requests, and tests against a real PostgreSQL.
   - Shared paging cursors in `syncbridge-common`.
+- 2026-12-19: M4 Order Service:
+  - Place, read and list orders, priced by the server, and change their status by fixed rules.
+  - One order per `Idempotency-Key`, even for simultaneous requests.
+  - `order.created` events saved with the order and published to RabbitMQ, also after an outage.
+  - Customer and product lookups cached in Redis for 60 seconds; ordering works without it.
+  - Shared event envelope in `syncbridge-common`, Dockerfile and Compose entry, and Postman requests.
 
 ### Changed
 
@@ -28,3 +34,7 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
 - 2026-12-18: Python 3.14 instead of 3.12, and HTTPX2 instead of HTTPX (ADR-014).
 - 2026-12-19: PostgreSQL uses port 5433 instead of 5432 on the host, to avoid a local installation.
 - 2026-12-19: Amounts are in Indian rupees instead of US dollars (ADR-016). Order summaries in other currencies are rejected.
+
+### Fixed
+
+- 2026-12-19: MongoDB could occasionally fail its very first start, because its temporary setup server still held the port. The real server now uses port 27018 inside its container too.

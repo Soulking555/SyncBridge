@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, and the `inventory_db` tables in M3.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, and the `orders_db` collection in M4.
 
 ## Conventions
 
@@ -94,7 +94,7 @@ pending → cancelled
 paid    → cancelled
 ```
 
-Indexes: unique `idempotency_key`; `(customer.id, created_at desc)`; `(status, created_at desc)`; partial index on `has_unpublished_events` where it is `true`.
+Indexes: unique `idempotency_key`; `(created_at desc, _id)`; `(customer.id, created_at desc, _id)`; `(status, created_at desc, _id)`; partial index on `created_at` where `has_unpublished_events` is `true`, which finds the oldest waiting events.
 
 ## inventory_db (PostgreSQL)
 

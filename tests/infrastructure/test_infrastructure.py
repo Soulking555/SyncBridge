@@ -22,7 +22,7 @@ def query_postgres(env: dict[str, str], user: str, database: str, sql: str = "SE
 
 def query_mongo(env: dict[str, str], user: str, database: str):
     password = env[f"{user.upper()}_DB_PASSWORD"]
-    url = f"mongodb://{user}_user:{password}@localhost/{user}_db"
+    url = f"mongodb://{user}_user:{password}@localhost:27018/{user}_db"
     script = f"db.getSiblingDB('{database}_db').probe.countDocuments()"
     return compose(env, "exec", "-T", "mongo", "mongosh", url, "--quiet", "--eval", script)
 
@@ -38,6 +38,7 @@ def test_all_services_are_healthy(stack):
         "redis": "healthy",
         "customer-service": "healthy",
         "inventory-service": "healthy",
+        "order-service": "healthy",
     }
 
 

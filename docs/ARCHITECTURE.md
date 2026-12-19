@@ -1,6 +1,6 @@
 # SyncBridge Architecture
 
-Status: **approved** (2026-12-18). The foundation (M1), Customer Service (M2) and Inventory Service (M3) are built; see [TASKS.md](../TASKS.md) for progress.
+Status: **approved** (2026-12-18). The foundation (M1) and the Customer (M2), Inventory (M3) and Order (M4) Services are built; see [TASKS.md](../TASKS.md) for progress.
 
 Related: [database](DATABASE_SCHEMA.md) · [API](API_DOCUMENTATION.md) · [decisions](DECISIONS.md) · [testing](TESTING_STRATEGY.md) · [roadmap](../ROADMAP.md)
 

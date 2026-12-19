@@ -2,7 +2,7 @@
 
 This guide explains each step taken so far and why. You don't need programming experience to follow it. It is updated after every milestone.
 
-**Progress:** planning and the first three building milestones are finished. Seven milestones are still to come.
+**Progress:** planning and the first four building milestones are finished. Six milestones are still to come.
 
 ## What is SyncBridge?
 
@@ -113,6 +113,38 @@ Prices are in Indian rupees. The system counts in **paise**, so ₹499.00 is sav
 6. **Broke the rules on purpose again.** One test turned out to be too easy to pass, so we made it stricter.
 7. **Switched off its database, then switched it back on.** It recovered by itself and lost nothing.
 
+## Step 5: Build the Order Service (Milestone 4)
+
+This is the order desk. When someone orders, it:
+
+1. asks the Customer Service whether the customer exists
+2. asks the Inventory Service for the products and their prices
+3. adds up the total itself
+4. saves the order
+5. sends a message saying "a new order has arrived"
+
+**Rules it follows:**
+
+| Rule | Why |
+|---|---|
+| The buyer can't send a price | Otherwise someone could order a keyboard for ₹1 |
+| Sending the same order twice creates only one | People double-click, and programs try again |
+| An order moves only along allowed steps: waiting, paid, confirmed, or cancelled | A cancelled order must not suddenly become paid |
+| An accepted order's message is never lost | Otherwise nobody would process that order |
+
+**How does it avoid losing a message?** The order and its message are saved together, like a letter stapled to the order form. A helper takes each letter to the post office (RabbitMQ) and ticks it off only when the post office confirms it has it. If the post office is closed, the letter stays stapled to the form and the helper tries again every few seconds.
+
+**What is the notepad (Redis) for?** The desk writes down customers and prices it has just looked up, and uses the notes for one minute. This is faster, and helps if another service is briefly down. If the notepad is lost, the desk simply asks again.
+
+**How we checked it:**
+
+1. **Wrote the tests first**, and saw them fail.
+2. **Sent the same order 8 times at the same moment.** Only one order was created.
+3. **Switched off RabbitMQ and Redis, and kept ordering.** Every order was accepted, and every message arrived once they were back.
+4. **Broke six rules on purpose**, one at a time. The tests noticed every one.
+
+For now the messages wait, because nobody is there to collect them. The coordinator, which collects them, comes in Milestone 6.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -121,13 +153,13 @@ Prices are in Indian rupees. The system counts in **paise**, so ₹499.00 is sav
 | This computer already had its own MongoDB and PostgreSQL | Left them alone, and gave SyncBridge's copies different port numbers (like different door numbers) |
 | A Docker download was cut off | Ran it again |
 | Windows security blocked part of a database tool | Used the official version of the tool that doesn't contain that part, and left the security on |
+| MongoDB very occasionally failed the first time it started, because two copies of it wanted the same door | Gave each copy its own door number |
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
 
 ## What comes next
 
 | Milestone | In simple terms |
 |---|---|
-| 4. Orders | Accept orders without losing any |
 | 5. Payments | Pretend to take payments |
 | 6. Coordinator | Connect all the parts, so an order goes from start to finish |
 | 7. Recovery | Refund, cancel or try again when something fails |
@@ -151,7 +183,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, and <http://localhost:8004/docs> for the Inventory Service. To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, and <http://localhost:8001/docs> for the Order Service. To stop it all and keep your data:
 
 ```powershell
 docker compose stop
@@ -170,5 +202,6 @@ docker compose stop
 | **Test** | A program that checks another program |
 | **Git and GitHub** | The history of the project, and the website that stores a copy |
 | **API key** | A password that one program uses to prove who it is to another |
+| **Message (event)** | A note that one program leaves for another, such as "a new order has arrived" |
 | **Log** | A diary that a program writes about what it did |
 | **Milestone** | A piece of work that is finished and checked before the next begins |

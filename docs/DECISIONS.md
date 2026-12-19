@@ -182,3 +182,17 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | Stock adjustments use the same lock | Two simultaneous requests with one key then take turns, and the second returns the first's result |
 | Migrations run when the service starts | One command still starts everything. With several copies of the service, they would need to run once, separately |
 | On Windows, SQLAlchemy's official package without compiled files | Smart App Control blocks the compiled ones. Docker and CI use the usual, faster package. The address in `pyproject.toml` names a version, so update it together with the lock file |
+
+## ADR-018: Order Service details
+
+**Status:** Accepted, 2026-12-19. Reported to the owner at the end of M4.
+
+| Decision | Why |
+|---|---|
+| New dependency: `redis`, the official Python client | The design already used Redis (ADR-010), but ADR-011 did not name a client |
+| An event is marked as sent only after RabbitMQ confirms that a queue has stored it | RabbitMQ otherwise drops a message that no queue wants. Events therefore wait in the order until the Engine's queue exists (M6) |
+| The relay runs inside the Order Service: at once after an order, then every 5 seconds | No extra program to run. Several copies of the service could send an event twice, which consumers must already tolerate (ADR-005) |
+| A saved order is returned before the customer and products are checked | Repeating a request still works if a product was withdrawn, or another service is down |
+| Unknown customers and products are not cached | A new one can be ordered at once |
+| Readiness checks only MongoDB | Orders are still accepted without RabbitMQ and Redis |
+| The event includes the payment token | It is a simulated token, and the Engine needs it to request payment. It is never logged or returned |

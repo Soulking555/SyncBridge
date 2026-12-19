@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, built so far: the common rules, Customer Service and Inventory Service. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules, and the Customer, Inventory and Order Services. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -164,14 +164,18 @@ POST /orders
   "total_minor": 499800,
   "currency": "INR",
   "cancellation_reason": null,
-  "created_at": "2026-12-18T10:00:00Z"
+  "created_at": "2026-12-18T10:00:00Z",
+  "updated_at": "2026-12-18T10:00:00Z"
 }
 ```
 
 - 1–50 items, each SKU once, quantity 1–1000. The total must be greater than zero.
-- The client never sends prices.
+- The client never sends prices. A request containing one is refused with `422`.
+- `payment_token` is `tok_` followed by lower-case letters or `_`, so a card number is never accepted. It is not returned.
+- Repeating a request with the same key returns the same order with `201`. Different content returns `409 IDEMPOTENCY_CONFLICT`.
 - `201` means the order was *accepted*, not that it was paid.
-- Errors: `422 CUSTOMER_NOT_FOUND`, `422 PRODUCT_UNAVAILABLE`, `503 DEPENDENCY_UNAVAILABLE`.
+- Errors: `422 CUSTOMER_NOT_FOUND`, `422 PRODUCT_UNAVAILABLE` (lists the SKUs), `422 INVALID_ORDER_TOTAL`, `503 DEPENDENCY_UNAVAILABLE`.
+- Orders are listed newest first.
 - Stock is not checked here; that happens during processing.
 
 ```json
@@ -179,7 +183,7 @@ PATCH /orders/{id}/status
 { "status": "cancelled", "reason": "payment_declined" }
 ```
 
-`reason` is required for `cancelled`. Setting the current status again succeeds without a change. An invalid change returns `409 INVALID_STATUS_TRANSITION`.
+`reason` is a short code such as `payment_declined`, required for `cancelled` and refused otherwise. Setting the current status again succeeds without a change. An invalid change returns `409 INVALID_STATUS_TRANSITION`.
 
 ## Payment Service (simulated)
 

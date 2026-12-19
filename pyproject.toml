@@ -6,7 +6,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = []
 
 [dependency-groups]
-dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common", "customer-service", "inventory-service"]
+dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common", "customer-service", "inventory-service", "order-service"]
 
 [tool.uv]
 package = false
@@ -18,6 +18,7 @@ members = ["libs/*", "services/*"]
 syncbridge-common = { workspace = true }
 customer-service = { workspace = true }
 inventory-service = { workspace = true }
+order-service = { workspace = true }
 # Windows Smart App Control blocks the compiled files in the usual package. This is the official
 # package without them. Other systems use the usual one. See ADR-017.
 sqlalchemy = { url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl", marker = "sys_platform == 'win32'" }
@@ -29,7 +30,7 @@ addopts = "--import-mode=importlib --strict-markers"
 markers = ["infrastructure: starts real containers; needs Docker"]
 
 [tool.coverage.run]
-source = ["syncbridge_common", "customer_service", "inventory_service", "scripts"]
+source = ["syncbridge_common", "customer_service", "inventory_service", "order_service", "scripts"]
 
 [tool.coverage.report]
 fail_under = 80

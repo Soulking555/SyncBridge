@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M3, Inventory Service. Built and verified; waiting for owner review before M4.
+**Current milestone:** M4, Order Service. Built and verified; waiting for owner review before M5.
 **Last updated:** 2026-12-19
 
 | Status | Meaning |
@@ -71,6 +71,24 @@ Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
 | M3-8 | Tests proven to catch faults | Completed | Five rules broken one at a time in a temporary copy; tests failed each time. The last-unit test was strengthened as a result |
 | M3-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
 
-## M4 to M10
+M3 passed on GitHub for commit `547afff` (run 50495363552).
+
+## M4: Order Service
+
+Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M4-1 | Place orders: validated, priced by the server, once per key | Completed | Full run: 317 passed, 96% coverage; 8 simultaneous requests create one order |
+| M4-2 | Read, list and filter orders; status rules | Completed | Full run |
+| M4-3 | Redis lookup cache | Completed | Full run; ordering works with Redis unreachable |
+| M4-4 | Event envelope and relay to RabbitMQ | Completed | Full run; orders placed while RabbitMQ and Redis were stopped were all published afterwards |
+| M4-5 | Dockerfile and Compose entry | Completed | All seven containers healthy; returns 503 while MongoDB is stopped, then recovers |
+| M4-6 | Postman requests | Completed | Run with Newman: 33 requests, 58 checks, 0 failures |
+| M4-7 | Tests proven to catch faults | Completed | Six rules broken one at a time in a temporary copy; tests failed each time |
+| M4-8 | Fix a rare MongoDB first-start failure | Completed | Seen once in a full run and once in 98 starts under load. The real server now has its own port; full run passed. The load test was not repeated to the end, at the owner's request |
+| M4-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
+
+## M5 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.
