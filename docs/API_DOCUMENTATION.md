@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, not built yet except the shared error, authentication and health behaviour. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules and the Customer Service. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -77,6 +77,23 @@ POST /customers
   "phone": "+10000000000",
   "address": { "line1": "1 Example St", "city": "Springfield", "region": "IL", "postal_code": "62701", "country": "US" }
 }
+```
+
+- `phone` and `address` are optional, as are `line2` and `region` inside an address. Countries are two capital letters.
+- `PATCH` needs at least one field. A new `address` replaces the whole address. `null` clears `phone` or `address`.
+- The list is newest first. An invalid cursor returns `422 INVALID_CURSOR`.
+- An unknown customer returns `404 CUSTOMER_NOT_FOUND`.
+
+```json
+PUT /customers/{id}/orders/{order_id}
+{ "total_minor": 4998, "currency": "USD", "confirmed_at": "2026-12-18T10:00:00Z" }
+```
+
+Repeating this returns the saved summary. Sending different content for the same order returns `409 IDEMPOTENCY_CONFLICT`.
+
+```json
+GET /customers/{id}/order-summary
+{ "customer_id": "uuid", "order_count": 1, "total_spent_minor": 4998, "currency": "USD", "last_order_at": "2026-12-18T10:00:00Z" }
 ```
 
 ## Inventory Service

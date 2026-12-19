@@ -1,0 +1,9 @@
+# Only what the images need, so secrets and local files never enter a build.
+*
+!pyproject.toml
+!uv.lock
+!libs
+!services
+**/tests
+**/__pycache__
+**/.env*

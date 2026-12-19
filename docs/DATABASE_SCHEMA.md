@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, and the `customers_db` collections in M2.
 
 ## Conventions
 
@@ -34,7 +34,7 @@ Status: **approved design**. Tables and collections are built in the milestone s
 }
 ```
 
-Emails are stored in lower case. Indexes: unique `email`; `(created_at desc, _id)` for listing.
+Emails are stored in lower case. `phone` and `address` may be null, and so may `line2` and `region` inside an address. MongoDB keeps times to the millisecond. Indexes: unique `email`; `(created_at desc, _id)` for listing.
 
 ### `customer_orders`
 

@@ -6,25 +6,26 @@ requires-python = ">=3.14,<3.15"
 dependencies = []
 
 [dependency-groups]
-dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common"]
+dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common", "customer-service"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["libs/*"]
+members = ["libs/*", "services/*"]
 
 [tool.uv.sources]
 syncbridge-common = { workspace = true }
+customer-service = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "libs"]
+testpaths = ["tests", "libs", "services"]
 pythonpath = ["."]
 addopts = "--import-mode=importlib --strict-markers"
 markers = ["infrastructure: starts real containers; needs Docker"]
 
 [tool.coverage.run]
-source = ["syncbridge_common", "scripts"]
+source = ["syncbridge_common", "customer_service", "scripts"]
 
 [tool.coverage.report]
 fail_under = 80
@@ -39,3 +40,4 @@ select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S"]
+"conftest.py" = ["S"]

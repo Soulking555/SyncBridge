@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.create_env import create_env
+from scripts.create_env import add_missing, create_env
 
 ROOT = Path(__file__).parents[1]
 
@@ -34,3 +34,27 @@ def test_existing_file_is_never_overwritten(tmp_path):
         create_env(ROOT / ".env.example", target)
 
     assert target.read_text(encoding="utf-8") == "KEEP=me"
+
+
+def test_missing_settings_are_added_without_changing_existing_ones(tmp_path):
+    example, target = tmp_path / ".env.example", tmp_path / ".env"
+    example.write_text("OLD=change-me\nNEW=change-me\nPORT=8002\n", encoding="utf-8")
+    target.write_text("OLD=keep-this\nMINE=custom", encoding="utf-8")
+
+    added = add_missing(example, target)
+
+    values = read_values(target)
+    assert added == ["NEW", "PORT"]
+    assert values["OLD"] == "keep-this"
+    assert values["MINE"] == "custom"
+    assert values["PORT"] == "8002"
+    assert len(values["NEW"]) >= 32
+
+
+def test_complete_file_is_left_exactly_as_it_was(tmp_path):
+    example, target = tmp_path / ".env.example", tmp_path / ".env"
+    example.write_text("OLD=change-me\n", encoding="utf-8")
+    target.write_bytes(b"# note\nOLD=keep-this")
+
+    assert add_missing(example, target) == []
+    assert target.read_bytes() == b"# note\nOLD=keep-this"

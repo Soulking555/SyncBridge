@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M1 of 10 built.** The infrastructure and shared library work. No business service exists yet. See [TASKS.md](TASKS.md).
+> **Status: M2 of 10 built.** The infrastructure and Customer Service work. The other services do not exist yet. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 
@@ -48,19 +48,23 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14.
 ```powershell
 uv sync
 uv run python scripts/create_env.py
-docker compose up -d --wait
+docker compose up -d --build --wait
 ```
 
-The second command creates `.env` with random passwords. The third starts PostgreSQL, MongoDB, RabbitMQ and Redis. MongoDB uses port 27018 so that it does not clash with a local installation. If another port is in use, change it in `.env`.
+The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the Customer Service, whose API page is at <http://localhost:8002/docs>.
+
+PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with local installations. If another port is in use, change it in `.env`.
 
 | Command | Purpose |
 |---|---|
 | `docker compose ps` | Show status |
 | `docker compose stop` | Stop, keeping data |
 | `uv run python -m pytest -m "not infrastructure"` | Fast tests |
-| `uv run python -m pytest -m infrastructure` | Container tests, in a separate temporary stack |
+| `uv run python -m pytest --cov` | All tests with coverage; containers run in a separate temporary stack |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
+
+To try the API in Postman, import `postman/syncbridge.postman_collection.json` and copy the two API keys it names from `.env`.
 
 Passwords are applied when a database is first created. Changing one in `.env` later does not change it in an existing database.
 
@@ -68,6 +72,7 @@ Passwords are applied when a database is first created. Changing one in `.env` l
 
 | Document | Contents |
 |---|---|
+| [How it was built](docs/HOW_IT_WAS_BUILT.md) | Every step so far, in simple terms |
 | [Architecture](docs/ARCHITECTURE.md) | Requirements, components, workflow, failure handling, security |
 | [Decisions](docs/DECISIONS.md) | Technical choices and open questions |
 | [Database schema](docs/DATABASE_SCHEMA.md) | Collections, tables and constraints |

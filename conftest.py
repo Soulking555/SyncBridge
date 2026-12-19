@@ -1,0 +1,61 @@
+"""A disposable copy of the Compose stack, shared by every test that needs real containers.
+
+It uses its own project name, ports, secrets and volumes, so development data is untouched.
+"""
+
+import os
+import secrets
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent
+PROJECT = "syncbridge-test"
+SECRETS = [
+    "POSTGRES_ADMIN_PASSWORD",
+    "INVENTORY_DB_PASSWORD",
+    "PAYMENTS_DB_PASSWORD",
+    "INTEGRATION_DB_PASSWORD",
+    "MONGO_ADMIN_PASSWORD",
+    "CUSTOMERS_DB_PASSWORD",
+    "ORDERS_DB_PASSWORD",
+    "RABBITMQ_PASSWORD",
+    "REDIS_PASSWORD",
+    "EXTERNAL_CLIENT_API_KEY",
+    "ORDER_SERVICE_API_KEY",
+    "INTEGRATION_ENGINE_API_KEY",
+]
+
+
+def run_compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    command = ["docker", "compose", "--env-file", os.devnull, "-p", PROJECT, *args]
+    return subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600
+    )
+
+
+@pytest.fixture(scope="session")
+def env() -> dict[str, str]:
+    clean = {name: value for name, value in os.environ.items() if name not in SECRETS}
+    return clean | {
+        **{name: secrets.token_hex(16) for name in SECRETS},
+        "POSTGRES_HOST_PORT": "55432",
+        "MONGO_HOST_PORT": "57017",
+        "RABBITMQ_HOST_PORT": "55672",
+        "RABBITMQ_UI_HOST_PORT": "55673",
+        "REDIS_HOST_PORT": "56379",
+        "CUSTOMER_SERVICE_HOST_PORT": "58002",
+    }
+
+
+@pytest.fixture(scope="session")
+def stack(env):
+    remove = ("down", "--volumes", "--rmi", "local")
+    run_compose(env, *remove)
+    try:
+        result = run_compose(env, "up", "--detach", "--build", "--wait")
+        assert result.returncode == 0, result.stderr
+        yield env
+    finally:
+        run_compose(env, *remove)

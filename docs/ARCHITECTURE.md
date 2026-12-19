@@ -1,6 +1,6 @@
 # SyncBridge Architecture
 
-Status: **approved** (2026-12-18). Only the M1 foundation is built; see [TASKS.md](../TASKS.md) for progress.
+Status: **approved** (2026-12-18). The foundation (M1) and Customer Service (M2) are built; see [TASKS.md](../TASKS.md) for progress.
 
 Related: [database](DATABASE_SCHEMA.md) · [API](API_DOCUMENTATION.md) · [decisions](DECISIONS.md) · [testing](TESTING_STRATEGY.md) · [roadmap](../ROADMAP.md)
 
@@ -146,7 +146,7 @@ SyncBridge/
 └── .env.example
 ```
 
-Inside each service: `api/` (routes and schemas) → `service/` (business rules) → `repository/` (data access). Business rules do not import FastAPI or a database driver.
+Inside each service: `api` (routes, with `schemas`) → `service` (business rules, with `models`) → `repository` (data access). Each is one module until it grows enough to need a folder. Business rules do not import FastAPI or a database driver.
 
 ## 5. Component responsibilities
 

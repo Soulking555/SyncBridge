@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 import uuid
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import pytest
@@ -220,3 +221,17 @@ def test_not_ready_when_a_dependency_fails_or_hangs(settings):
         "status": "unavailable",
         "checks": {"database": "ok", "broker": "unavailable", "cache": "unavailable"},
     }
+
+
+def test_lifespan_runs_around_the_application(settings):
+    events = []
+
+    @asynccontextmanager
+    async def lifespan(app):
+        events.append("start")
+        yield
+        events.append("stop")
+
+    with TestClient(create_app(settings, lifespan=lifespan)):
+        assert events == ["start"]
+    assert events == ["start", "stop"]

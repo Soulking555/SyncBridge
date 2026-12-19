@@ -1,0 +1,141 @@
+# How SyncBridge Was Built, in Simple Terms
+
+This guide explains each step taken so far and why. You don't need programming experience to follow it. It is updated after every milestone.
+
+**Progress:** planning and the first two building milestones are finished. Eight milestones are still to come.
+
+## What is SyncBridge?
+
+Think of an online shop. Behind it are several separate systems:
+
+- one knows the **customers**
+- one knows the **orders**
+- one takes the **payments**
+- one counts the **stock** in the warehouse
+
+These systems don't naturally talk to each other. If one stops working halfway through an order, a customer could pay for something that never ships.
+
+SyncBridge is the **coordinator** between them. When an order arrives, it will make sure each system does its part, in the right order. If something goes wrong, it will try again or undo what was already done.
+
+No real money is involved. Payments are pretend.
+
+## Step 1: Plan before building (Milestone 0)
+
+Before writing any code, we wrote down what we were going to build, like drawing plans before building a house.
+
+1. **Listed what the system must do**, such as "never sell more stock than we have".
+2. **Split it into parts.** Each part has one job and its own private database.
+3. **Planned what can go wrong.** For example: what if the same message arrives twice?
+4. **Wrote down each big decision and the reason for it.**
+5. **Divided the work into small milestones**, so each can be finished and checked before the next begins.
+
+The owner approved the plan before any code was written.
+
+## Step 2: Lay the foundation (Milestone 1)
+
+Next came the things every part needs, like a house's foundation, water and electricity.
+
+1. **Moved the project folder.** It was inside OneDrive, which can interfere with files while programs use them. It now lives in `C:\dev\SyncBridge`.
+2. **Set up Git.** Git keeps a history of every saved change, so we can see what changed or go back.
+3. **Set up Docker.** Docker runs each program in its own sealed box, called a *container*. One command starts them all:
+
+   | Program | Its job, in simple terms |
+   |---|---|
+   | MongoDB | A filing cabinet for customers and orders |
+   | PostgreSQL | A strict ledger for stock, payments and activity |
+   | RabbitMQ | A post office that holds messages until they are collected |
+   | Redis | A notepad for things worth remembering briefly |
+
+4. **Gave each part its own key.** The customer part cannot open the stock database, and so on.
+5. **Created passwords safely.** A small script makes long random passwords and keeps them in a file called `.env`. Git is told to ignore that file, so it stays off GitHub.
+6. **Built a shared toolbox.** Every part needs to write logs, report errors and check who is calling. We wrote that once, for all of them to use.
+7. **Added automatic checks.** Each time code is uploaded, GitHub runs all the tests and looks for leaked passwords.
+
+## Step 3: Build the Customer Service (Milestone 2)
+
+This is the first real part of the shop. It can:
+
+- add a customer
+- find one customer, or list them all
+- change a customer's details
+- remember each customer's confirmed orders, and add up how many there are and how much was spent
+
+**How we built it:**
+
+1. **Wrote the tests first.** A test is a small program that checks another program. We ran them before building the service and they failed, as they should, because there was nothing to test yet.
+2. **Wrote the service** until the tests passed.
+3. **Organised it in three layers**, like a restaurant:
+   - the *waiter* takes requests and returns answers
+   - the *chef* knows the rules
+   - the *storekeeper* puts things away and fetches them
+4. **Put it in a container**, so it starts along with everything else.
+5. **Broke it on purpose.** In a temporary copy we damaged some of the rules, and the tests noticed. That shows those tests really work.
+6. **Switched off its database while it was running.** It replied "temporarily unavailable" instead of crashing, and recovered by itself when the database came back.
+
+**Rules it follows:**
+
+| Rule | Why |
+|---|---|
+| Two customers can't share an email, even with different capital letters | Otherwise one person could end up with two accounts |
+| Saving the same order twice counts it once | Messages sometimes arrive twice, and totals must stay right |
+| Every caller needs a key, and each key allows only certain actions | For example, only the coordinator may record orders |
+| Names and emails are kept out of the logs | Logs are often read by many people and tools |
+
+## Problems we met, and how we solved them
+
+| Problem | Solution |
+|---|---|
+| Windows security blocked one version of Python | Used a newer, digitally signed version, and left the security on |
+| This computer already had its own MongoDB and PostgreSQL | Left them alone, and gave SyncBridge's copies different port numbers (like different door numbers) |
+| A Docker download was cut off | Ran it again |
+| The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
+
+## What comes next
+
+| Milestone | In simple terms |
+|---|---|
+| 3. Inventory | Count stock, and never sell what we don't have |
+| 4. Orders | Accept orders without losing any |
+| 5. Payments | Pretend to take payments |
+| 6. Coordinator | Connect all the parts, so an order goes from start to finish |
+| 7. Recovery | Refund, cancel or try again when something fails |
+| 8. Monitoring | Let staff see what happened to each order |
+| 9. Dashboard | Show it all on a web page |
+| 10. Final polish | Measure speed, check security and prepare a demo |
+
+## Try it yourself
+
+You need Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14. Run these from the project folder, one at a time:
+
+```powershell
+uv sync
+```
+
+```powershell
+uv run python scripts/create_env.py
+```
+
+```powershell
+docker compose up -d --build --wait
+```
+
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do. To stop it all and keep your data:
+
+```powershell
+docker compose stop
+```
+
+## Small dictionary
+
+| Word | Meaning |
+|---|---|
+| **API** | A list of requests that a program understands |
+| **Service** | A program that does one job for other programs |
+| **Database** | Where information is kept safely |
+| **Container** | A sealed box that holds a program and everything it needs |
+| **Port** | A numbered door that a program listens at |
+| **Test** | A program that checks another program |
+| **Git and GitHub** | The history of the project, and the website that stores a copy |
+| **API key** | A password that one program uses to prove who it is to another |
+| **Log** | A diary that a program writes about what it did |
+| **Milestone** | A piece of work that is finished and checked before the next begins |

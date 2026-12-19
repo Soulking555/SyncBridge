@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from fastapi import FastAPI
+from starlette.types import Lifespan
 
 from syncbridge_common.errors import register_error_handlers
 from syncbridge_common.health import ReadinessCheck, create_health_router
@@ -16,9 +17,10 @@ def create_app(
     *,
     readiness_checks: Mapping[str, ReadinessCheck] | None = None,
     readiness_timeout: float = 2.0,
+    lifespan: Lifespan[FastAPI] | None = None,
 ) -> FastAPI:
     configure_logging(settings.service_name, settings.log_level)
-    app = FastAPI(title=settings.service_name)
+    app = FastAPI(title=settings.service_name, lifespan=lifespan)
     app.state.api_keys = settings.api_keys
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)

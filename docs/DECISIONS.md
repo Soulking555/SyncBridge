@@ -148,3 +148,15 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 **Why:** Windows Smart App Control on the development computer blocks the installed Python 3.12, which is unsigned. The installed Python 3.14 is signed by the Python Software Foundation, so it runs without weakening that protection. HTTPX2 is the maintained successor to HTTPX, and FastAPI's test client now asks for it.
 
 **Cost:** programs generated inside `.venv` may be blocked as well, so commands use `python -m pytest` rather than `pytest`.
+
+## ADR-015: Customer Service details
+
+**Status:** Accepted, 2026-12-19. Reported to the owner at the end of M2.
+
+| Decision | Why |
+|---|---|
+| Uvicorn runs the services (new dependency) | FastAPI needs a server, and Uvicorn is its standard choice |
+| Emails are checked by shape only, without the `email-validator` package | Only sending an email proves that an address works, so a stricter check adds a dependency for little gain |
+| Saving an order again with different content returns `409`, rather than replacing it | A confirmed order should not change, so a difference means something is wrong and should be noticed |
+| Only `USD` is accepted in order summaries | Totals in mixed currencies would be meaningless. It follows Q4, and is set in `models.py` and `schemas.py` if the answer changes |
+| PostgreSQL uses port 5433 on the host | A local PostgreSQL installation already uses 5432 |

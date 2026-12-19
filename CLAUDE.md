@@ -14,7 +14,7 @@ SyncBridge is a portfolio project that integrates independent e-commerce systems
 2. **Do not start the next milestone without the owner's explicit approval.** Finish, report, then stop.
 3. Never skip testing. Write tests before the code they cover.
 4. Never mark a task completed unless it has been verified, as defined in `docs/TESTING_STRATEGY.md`.
-5. Update `TASKS.md` after every milestone, and `CHANGELOG.md` after significant implementation.
+5. Update `TASKS.md` and `docs/HOW_IT_WAS_BUILT.md` after every milestone, and `CHANGELOG.md` after significant implementation.
 6. Explain important architectural decisions, and record them in `docs/DECISIONS.md`.
 7. Avoid unnecessary dependencies. A new runtime dependency needs an entry in `docs/DECISIONS.md`.
 8. Inspect existing files before changing them. Never overwrite blindly.
@@ -40,10 +40,10 @@ Python 3.14, FastAPI, Pydantic, MongoDB, PostgreSQL, RabbitMQ, Redis, React, Vit
 
 ## Commands
 
-- Setup: `uv sync`, then `uv run python scripts/create_env.py`
-- Start infrastructure: `docker compose up -d --wait`; stop: `docker compose stop`
-- Fast tests: `uv run python -m pytest -m "not infrastructure" --cov`
-- Container tests: `uv run python -m pytest -m infrastructure`
+- Setup: `uv sync`, then `uv run python scripts/create_env.py` (run it again to add new settings to an existing `.env`)
+- Start everything: `docker compose up -d --build --wait`; stop: `docker compose stop`
+- Fast tests: `uv run python -m pytest -m "not infrastructure"`
+- All tests with coverage, as in CI: `uv run python -m pytest --cov`
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 
 Use `python -m pytest`, not `pytest`: Windows Smart App Control can block generated programs. Never suggest turning it off to make a command work.

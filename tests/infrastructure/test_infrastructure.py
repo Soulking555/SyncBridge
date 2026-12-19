@@ -1,64 +1,16 @@
-"""Checks the Compose infrastructure in a separate, disposable project.
-
-It uses its own project name, ports, secrets and volumes, so development data is untouched.
-"""
+"""Checks the Compose stack: health, isolation between services, and required secrets."""
 
 import json
-import os
-import secrets
-import subprocess
-from pathlib import Path
 
 import pytest
 
+from conftest import SECRETS
+from conftest import run_compose as compose
+
 pytestmark = pytest.mark.infrastructure
 
-ROOT = Path(__file__).parents[2]
-PROJECT = "syncbridge-test"
-SECRETS = [
-    "POSTGRES_ADMIN_PASSWORD",
-    "INVENTORY_DB_PASSWORD",
-    "PAYMENTS_DB_PASSWORD",
-    "INTEGRATION_DB_PASSWORD",
-    "MONGO_ADMIN_PASSWORD",
-    "CUSTOMERS_DB_PASSWORD",
-    "ORDERS_DB_PASSWORD",
-    "RABBITMQ_PASSWORD",
-    "REDIS_PASSWORD",
-]
 POSTGRES_DATABASES = ["inventory", "payments", "integration"]
 MONGO_DATABASES = ["customers", "orders"]
-
-
-def compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    command = ["docker", "compose", "--env-file", os.devnull, "-p", PROJECT, *args]
-    return subprocess.run(
-        command, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300
-    )
-
-
-@pytest.fixture(scope="module")
-def env() -> dict[str, str]:
-    clean = {name: value for name, value in os.environ.items() if name not in SECRETS}
-    return clean | {
-        **{name: secrets.token_hex(16) for name in SECRETS},
-        "POSTGRES_HOST_PORT": "55432",
-        "MONGO_HOST_PORT": "57017",
-        "RABBITMQ_HOST_PORT": "55672",
-        "RABBITMQ_UI_HOST_PORT": "55673",
-        "REDIS_HOST_PORT": "56379",
-    }
-
-
-@pytest.fixture(scope="module")
-def stack(env):
-    compose(env, "down", "--volumes")
-    try:
-        result = compose(env, "up", "--detach", "--wait")
-        assert result.returncode == 0, result.stderr
-        yield env
-    finally:
-        compose(env, "down", "--volumes")
 
 
 def query_postgres(env: dict[str, str], user: str, database: str, sql: str = "SELECT 1"):
@@ -84,6 +36,7 @@ def test_all_services_are_healthy(stack):
         "mongo": "healthy",
         "rabbitmq": "healthy",
         "redis": "healthy",
+        "customer-service": "healthy",
     }
 
 

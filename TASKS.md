@@ -1,7 +1,7 @@
 # Tasks
 
-**Current milestone:** M1, Foundation. Built and verified locally; waiting for owner review before M2.
-**Last updated:** 2026-12-18
+**Current milestone:** M2, Customer Service. Built and verified; waiting for owner review before M3.
+**Last updated:** 2026-12-19
 
 | Status | Meaning |
 |---|---|
@@ -28,16 +28,31 @@ Plan: [docs/superpowers/plans/2026-12-18-m1-foundation.md](docs/superpowers/plan
 
 | ID | Task | Status | Evidence or reason |
 |---|---|---|---|
-| M1-1 | Git repository, `.gitignore`, `.env.example` | Completed | Repository created; `.env` confirmed ignored. First commit waits for the owner |
+| M1-1 | Git repository, `.gitignore`, `.env.example` | Completed | Repository created; `.env` confirmed ignored; first commit `084fc3e` |
 | M1-2 | Python workspace, Ruff, Pytest | Completed | `uv sync --locked` and lint pass in a fresh clone |
 | M1-3 | Compose file with four healthy infrastructure services | Completed | `docker compose up -d --wait`: all healthy; data kept after restart |
 | M1-4 | Separate database users, with isolation verified | Completed | `pytest -m infrastructure`: 28 passed |
 | M1-5 | Shared library: settings and secret validation | Completed | `pytest -m "not infrastructure"`: 31 passed, 96% coverage |
 | M1-6 | Shared library: JSON logging and correlation IDs | Completed | Same run |
 | M1-7 | Shared library: errors, API key check, health endpoints | Completed | Same run |
-| M1-8 | CI workflow | Blocked | Every command passes locally; the workflow has not run because there is no GitHub repository |
+| M1-8 | CI workflow | Completed | Passed on GitHub for commit `084fc3e` (run 50361878921) |
 | M1-9 | Setup commands in README and CLAUDE.md | Completed | Each documented command was run |
 
-## M2 to M10
+## M2: Customer Service
+
+Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M2-1 | Create, read, list and update customers | Completed | Full run: 139 passed, 96% coverage |
+| M2-2 | Duplicate emails rejected, regardless of case | Completed | Full run, including 8 simultaneous requests |
+| M2-3 | Order summaries, with repeated syncs counted once | Completed | Full run, including 8 simultaneous syncs |
+| M2-4 | Caller permissions and input checks | Completed | Full run |
+| M2-5 | Dockerfile and Compose entry | Completed | `docker compose up -d --build --wait`: all five healthy; returns 503 while MongoDB is stopped, then recovers |
+| M2-6 | Postman collection | Completed | Run with Newman: 9 requests, 14 checks, 0 failures |
+| M2-7 | Tests proven to catch faults | Completed | With rules broken in a temporary copy, 7 tests failed |
+| M2-8 | Simple project guide and updated documents | Completed | `docs/HOW_IT_WAS_BUILT.md` |
+
+## M3 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.
