@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, built so far: the common rules, and the Customer, Inventory, Order and Payment Services. The Payment Service already sends the payment webhook; the endpoint that receives it comes in M6. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules, the Customer, Inventory, Order and Payment Services, and the payment webhook. The operator API comes in M8. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -252,7 +252,8 @@ X-SyncBridge-Signature: t=1797588000,v1=<hex HMAC-SHA256 of "{t}.{raw body}">
 | Response | Meaning |
 |---|---|
 | 202 | Stored and published, or already processed |
-| 401 | Bad or expired signature |
+| 401 | `INVALID_SIGNATURE`: missing, wrong or expired |
+| 413 | `PAYLOAD_TOO_LARGE`: over 64 KB |
 | 422 | Invalid content |
 | 503 | Could not store or publish; send again |
 

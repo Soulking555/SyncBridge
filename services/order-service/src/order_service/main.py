@@ -13,11 +13,11 @@ from pymongo import AsyncMongoClient
 from pymongo.errors import ConnectionFailure
 from syncbridge_common.app import create_app
 from syncbridge_common.errors import error_response
+from syncbridge_common.rabbitmq import RabbitPublisher
 
 from order_service.api import handle_order_error, router
 from order_service.lookups import Cache, ServiceLookups
 from order_service.models import OrderError
-from order_service.publisher import RabbitPublisher
 from order_service.relay import OutboxRelay
 from order_service.repository import OrderRepository
 from order_service.service import OrderService

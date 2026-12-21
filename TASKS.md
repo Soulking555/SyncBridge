@@ -1,7 +1,7 @@
 # Tasks
 
-**Current milestone:** M5, Payment Service. Built and verified; waiting for owner review before M6.
-**Last updated:** 2026-12-19
+**Current milestone:** M6, Integration Engine, main flow. Built and verified; waiting for owner review before M7.
+**Last updated:** 2026-12-22
 
 | Status | Meaning |
 |---|---|
@@ -107,6 +107,25 @@ Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
 | M5-8 | Tests proven to catch faults | Completed | Three rules broken one at a time in a temporary copy; tests failed each time |
 | M5-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
 
-## M6 to M10
+## M6: Integration Engine, main flow
+
+Evidence is from 2026-12-22. "Full run" is `uv run python -m pytest --cov`: 426 passed, 95% coverage. "Real services" means `tests/integration`, where nothing is a stand-in.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M6-1 | Workflow tables and first migration | Completed | Full run: applied, reversed and reapplied; matches the code's tables |
+| M6-2 | Webhook receiver | Completed | Full run: missing, wrong, changed and old signatures are refused; a repeated webhook is stored once |
+| M6-3 | Worker: payment, stock, confirmation, customer sync | Completed | Real services: order confirmed, stock and customer totals correct; 50 orders at once all complete |
+| M6-4 | Every event twice has no extra effect | Completed | Real services: one payment, one deduction, one summary |
+| M6-5 | A worker restart does not lose an order | Completed | Real services, with the worker killed; also stopped during each of the five calls |
+| M6-6 | Dead-letter queue and activity log | Completed | Full run. Whether a message is tried again or set aside: 7 more fast tests, added after the full run |
+| M6-7 | Recovery after a RabbitMQ restart | Completed | The real-services test failed first and found a fault in the sender; fixed, and passed since |
+| M6-8 | Docker Compose entries | Completed | All ten containers healthy; the worker stops cleanly in 2 seconds |
+| M6-9 | Postman requests | Completed | Run with Newman: 56 requests, 93 checks, 0 failures |
+| M6-10 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
+
+Rules were not broken on purpose this time, as they were in M2 to M5.
+
+## M7 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

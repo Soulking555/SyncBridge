@@ -40,6 +40,8 @@ def test_all_services_are_healthy(stack):
         "inventory-service": "healthy",
         "order-service": "healthy",
         "payment-service": "healthy",
+        "engine-api": "healthy",
+        "engine-worker": "healthy",
     }
 
 

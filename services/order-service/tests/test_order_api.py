@@ -17,7 +17,7 @@ from pymongo import MongoClient
 from redis.asyncio import Redis
 from syncbridge_common.events import EXCHANGE, Event
 
-from conftest import run_compose
+from conftest import create_vhost, run_compose
 
 pytestmark = pytest.mark.infrastructure
 
@@ -86,9 +86,10 @@ def stored(mongo_url):
         yield mongo.get_default_database().orders
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def rabbitmq_url(stack) -> str:
-    return f"amqp://syncbridge:{stack['RABBITMQ_PASSWORD']}@127.0.0.1:55672/"
+    """Separate from the packaged services, whose Engine would take these events."""
+    return create_vhost(stack, "orders_check")
 
 
 @pytest.fixture
@@ -462,6 +463,14 @@ def test_list_is_paged_and_filtered(api, engine):
 
 
 @pytest.fixture
+def real_queue(stack):
+    queue = Queue(f"amqp://syncbridge:{stack['RABBITMQ_PASSWORD']}@127.0.0.1:55672/")
+    queue.open()
+    yield queue
+    queue.delete()
+
+
+@pytest.fixture
 def container(stack):
     headers = {"X-API-Key": stack["EXTERNAL_CLIENT_API_KEY"]}
     base_url = "http://127.0.0.1:58001/api/v1"
@@ -499,7 +508,7 @@ def test_simultaneous_requests_create_one_order(container, real_order):
     assert len(container.get("/orders", params=params).json()["items"]) == 1
 
 
-def test_orders_survive_an_outage_of_rabbitmq_and_redis(stack, container, real_order, queue):
+def test_orders_survive_an_outage_of_rabbitmq_and_redis(stack, container, real_order, real_queue):
     def place_real():
         headers = {"Idempotency-Key": str(uuid.uuid4())}
         response = container.post("/orders", json=real_order, headers=headers)
@@ -517,7 +526,7 @@ def test_orders_survive_an_outage_of_rabbitmq_and_redis(stack, container, real_o
     received = set()
 
     def all_arrived():
-        received.update(event.data["order_id"] for event, _ in queue.read())
+        received.update(event.data["order_id"] for event, _ in real_queue.read())
         return placed <= received
 
     wait_until(all_arrived)

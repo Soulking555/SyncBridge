@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M5 of 10 built.** The infrastructure and the Customer, Inventory, Order and Payment Services work. The Integration Engine, which connects them, does not exist yet. See [TASKS.md](TASKS.md).
+> **Status: M6 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. Orders that fail stop and are recorded; undoing them comes in M7. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 
@@ -51,7 +51,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8001/docs> (orders), <http://localhost:8003/docs> (payments), <http://localhost:8002/docs> (customers) and <http://localhost:8004/docs> (inventory).
+The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8001/docs> (orders), <http://localhost:8003/docs> (payments), <http://localhost:8002/docs> (customers), <http://localhost:8004/docs> (inventory) and <http://localhost:8005/docs> (Integration Engine).
 
 PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with local installations. If another port is in use, change it in `.env`.
 

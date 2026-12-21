@@ -1,6 +1,6 @@
 # SyncBridge Architecture
 
-Status: **approved** (2026-12-18). The foundation (M1) and the Customer (M2), Inventory (M3), Order (M4) and Payment (M5) Services are built; see [TASKS.md](../TASKS.md) for progress.
+Status: **approved** (2026-12-18). The foundation (M1) and the Customer (M2), Inventory (M3), Order (M4) and Payment (M5) Services and the main flow of the Integration Engine (M6) are built; see [TASKS.md](../TASKS.md) for progress.
 
 Related: [database](DATABASE_SCHEMA.md) · [API](API_DOCUMENTATION.md) · [decisions](DECISIONS.md) · [testing](TESTING_STRATEGY.md) · [roadmap](../ROADMAP.md)
 
@@ -235,6 +235,10 @@ Exchange: `syncbridge.events` (topic, durable).
 | `payment.failed` | Engine API | `integration.payment-events` | Cancel order |
 | `order.confirmed` | Engine Worker | `integration.customer-sync` | Sync customer |
 
+Each queue sends a message that cannot be processed to `integration.dead-letter`.
+
+`order.confirmed` is published as part of the step that confirms the order, so that a restart in between sends it again.
+
 Every event uses the same envelope:
 
 ```json
@@ -272,6 +276,7 @@ stateDiagram-v2
 - `cancelled` is a **business** outcome that was handled correctly. No action is needed.
 - `failed` is a **technical** outcome that needs an operator.
 - State changes are conditional updates (`WHERE status = <expected>`), so a late or duplicate message cannot move a workflow backwards. A payment result may arrive before the worker has recorded `awaiting_payment`; the handler accepts it from `in_progress` too.
+- **Until M7**, a declined payment or insufficient stock moves the workflow to `failed`, with the reason and `compensating` as the state to continue from. The order itself is not cancelled or refunded. A failed call is not retried: the workflow becomes `failed`, and the message goes to the dead-letter queue.
 - An operator retry returns the workflow to the state it failed from: `compensating` if a refund or cancellation had begun, otherwise `in_progress`.
 
 ### 6.4 Failure handling

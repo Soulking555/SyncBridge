@@ -32,6 +32,12 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Results sent as signed webhooks, retried up to four times, and resumed after a restart.
   - Webhook signing and checking in `syncbridge-common`.
   - Dockerfile and Compose entry, Postman requests, and a new `WEBHOOK_SECRET` setting.
+- 2026-12-22: M6 Integration Engine, main flow:
+  - An order now goes through payment, stock, confirmation and customer sync without help.
+  - Webhook receiver on port 8005: checks the signature, stores each payment result once and passes it on.
+  - Worker that records every step and attempt, and continues after a restart or a RabbitMQ outage.
+  - Dead-letter queue that keeps every message that could not be processed.
+  - Tests that run every real service together, two containers in Compose, and Postman requests for a whole order.
 
 ### Changed
 
@@ -40,7 +46,10 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
 - 2026-12-19: PostgreSQL uses port 5433 instead of 5432 on the host, to avoid a local installation.
 - 2026-12-19: Amounts are in Indian rupees instead of US dollars (ADR-016). Order summaries in other currencies are rejected.
 - 2026-12-19: The Inventory Service's PostgreSQL connection and migration code moved to `syncbridge-common`, for other services to use.
+- 2026-12-22: The Order Service's RabbitMQ sender moved to `syncbridge-common`, because the Engine needs it too.
+- 2026-12-22: The Postman order that is cancelled by hand uses `tok_declined`, because the Engine now completes a paid one within seconds.
 
 ### Fixed
 
 - 2026-12-19: MongoDB could occasionally fail its very first start, because its temporary setup server still held the port. The real server now uses port 27018 inside its container too.
+- 2026-12-22: After RabbitMQ restarted, the first event sent on an old connection failed. The sender now notices that the connection no longer works and opens a new one.

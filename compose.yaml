@@ -201,6 +201,78 @@ services:
       retries: 10
       start_period: 20s
 
+  engine-api:
+    build:
+      context: .
+      dockerfile: services/integration-engine/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://integration_user:${INTEGRATION_DB_PASSWORD}@postgres:5432/integration_db
+      RABBITMQ_URL: amqp://syncbridge:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      API_KEYS: *api-keys
+    ports:
+      - "127.0.0.1:${ENGINE_API_HOST_PORT:-8005}:8005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8005/health/ready", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  engine-worker:
+    build:
+      context: .
+      dockerfile: services/integration-engine/Dockerfile
+    command: ["python", "-m", "integration_engine.worker"]
+    stop_signal: SIGINT # Python stops cleanly on this one.
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://integration_user:${INTEGRATION_DB_PASSWORD}@postgres:5432/integration_db
+      RABBITMQ_URL: amqp://syncbridge:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      ORDER_SERVICE_URL: http://order-service:8001
+      CUSTOMER_SERVICE_URL: http://customer-service:8002
+      PAYMENT_SERVICE_URL: http://payment-service:8003
+      INVENTORY_SERVICE_URL: http://inventory-service:8004
+      SERVICE_API_KEY: ${INTEGRATION_ENGINE_API_KEY}
+      ALIVE_FILE: /tmp/alive
+    # The API creates the tables. The others are called by the worker, which sets an order aside
+    # if one of them does not answer.
+    depends_on:
+      engine-api:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      customer-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+    healthcheck:
+      # The worker touches this file every 5 seconds while it is connected.
+      test:
+        - CMD
+        - python
+        - -c
+        - import os, sys, time; sys.exit(time.time() - os.path.getmtime("/tmp/alive") > 20)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
 volumes:
   postgres-data:
   mongo-data:

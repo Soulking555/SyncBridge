@@ -190,7 +190,7 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | Decision | Why |
 |---|---|
 | New dependency: `redis`, the official Python client | The design already used Redis (ADR-010), but ADR-011 did not name a client |
-| An event is marked as sent only after RabbitMQ confirms that a queue has stored it | RabbitMQ otherwise drops a message that no queue wants. Events therefore wait in the order until the Engine's queue exists (M6) |
+| An event is marked as sent only after RabbitMQ confirms that a queue has stored it | RabbitMQ otherwise drops a message that no queue wants. Events therefore wait in the order until the Engine's queue exists (M6, now built) |
 | The relay runs inside the Order Service: at once after an order, then every 5 seconds | No extra program to run. Several copies of the service could send an event twice, which consumers must already tolerate (ADR-005) |
 | A saved order is returned before the customer and products are checked | Repeating a request still works if a product was withdrawn, or another service is down |
 | Unknown customers and products are not cached | A new one can be ordered at once |
@@ -210,3 +210,20 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | An unknown token is declined rather than refused | The order is then cancelled normally, instead of its workflow failing |
 | No `request_hash` column; the saved values are compared | They are stored anyway, as in ADR-017 |
 | PostgreSQL connection and migration code moved to `syncbridge-common`, as the optional extra `postgres` | Inventory, Payment and the Engine all need it. It is technical code (ADR-012), and services without PostgreSQL do not install it |
+
+## ADR-020: Integration Engine, main flow
+
+**Status:** Accepted, 2026-12-22. Reported to the owner at the end of M6.
+
+| Decision | Why |
+|---|---|
+| The API and the worker are two programs from one package and one image | They share the tables, and each can restart without the other |
+| Each step is recorded before and after its call. Finished steps are skipped, and an interrupted one is repeated | The worker can stop at any moment. Repeating is safe, because every call has a durable key (ADR-005) |
+| No database transaction is open during a call to another service | A slow service would otherwise hold locks and connections |
+| The payment result may arrive before the payment request has returned | The workflow row is locked for each change, and the request then no longer sets `awaiting_payment` |
+| Until M7, orders that cannot complete become `failed`, and continue from `compensating` | They are recorded with their reason, and later milestones can still undo them |
+| A failed call is not retried until M7; its message goes to the dead-letter queue | Delayed retries are M7 work. Nothing is lost before then |
+| If the Engine's own database or RabbitMQ is down, the message returns to its queue instead | The message is not at fault, and an outage would otherwise empty every queue into the dead-letter queue |
+| A payment result for an unknown order goes to the dead-letter queue | It should not happen, so it is kept and not ignored. Payments started by hand in Postman cause it |
+| The worker reports its health by touching a file | It accepts no web requests, and Docker can check the age of a file |
+| The RabbitMQ sender moved from the Order Service to `syncbridge-common`, as the optional extra `rabbitmq` | The Engine needs the same one. It is technical code (ADR-012) |

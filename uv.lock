@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "customer-service",
+    "integration-engine",
     "inventory-service",
     "order-service",
     "payment-service",
@@ -312,6 +313,23 @@ wheels = [
 ]
 
 [[package]]
+name = "integration-engine"
+version = "0.1.0"
+source = { editable = "services/integration-engine" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extra = ["postgres", "rabbitmq"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extras = ["postgres", "rabbitmq"], editable = "libs/syncbridge-common" },
+    { name = "uvicorn" },
+]
+
+[[package]]
 name = "inventory-service"
 version = "0.1.0"
 source = { editable = "services/inventory-service" }
@@ -450,21 +468,19 @@ name = "order-service"
 version = "0.1.0"
 source = { editable = "services/order-service" }
 dependencies = [
-    { name = "aio-pika" },
     { name = "httpx2" },
     { name = "pymongo" },
     { name = "redis" },
-    { name = "syncbridge-common" },
+    { name = "syncbridge-common", extra = ["rabbitmq"] },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aio-pika" },
     { name = "httpx2" },
     { name = "pymongo", specifier = ">=4.13" },
     { name = "redis" },
-    { name = "syncbridge-common", editable = "libs/syncbridge-common" },
+    { name = "syncbridge-common", extras = ["rabbitmq"], editable = "libs/syncbridge-common" },
     { name = "uvicorn" },
 ]
 
@@ -852,6 +868,7 @@ source = { virtual = "." }
 dev = [
     { name = "customer-service" },
     { name = "httpx2" },
+    { name = "integration-engine" },
     { name = "inventory-service" },
     { name = "order-service" },
     { name = "payment-service" },
@@ -867,6 +884,7 @@ dev = [
 dev = [
     { name = "customer-service", editable = "services/customer-service" },
     { name = "httpx2" },
+    { name = "integration-engine", editable = "services/integration-engine" },
     { name = "inventory-service", editable = "services/inventory-service" },
     { name = "order-service", editable = "services/order-service" },
     { name = "payment-service", editable = "services/payment-service" },
@@ -892,9 +910,13 @@ postgres = [
     { name = "sqlalchemy", version = "2.1.10", source = { registry = "https://pypi.org/simple" }, extra = ["asyncio"], marker = "sys_platform != 'win32'" },
     { name = "sqlalchemy", version = "2.1.10", source = { url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" }, extra = ["asyncio"], marker = "sys_platform == 'win32'" },
 ]
+rabbitmq = [
+    { name = "aio-pika" },
+]
 
 [package.metadata]
 requires-dist = [
+    { name = "aio-pika", marker = "extra == 'rabbitmq'" },
     { name = "alembic", marker = "extra == 'postgres'" },
     { name = "asyncpg", marker = "extra == 'postgres'" },
     { name = "fastapi" },
@@ -902,7 +924,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform == 'win32' and extra == 'postgres'", url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform != 'win32' and extra == 'postgres'", specifier = ">=2.0" },
 ]
-provides-extras = ["postgres"]
+provides-extras = ["postgres", "rabbitmq"]
 
 [[package]]
 name = "truststore"

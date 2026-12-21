@@ -888,7 +888,7 @@
             "url": "{{order_url}}/orders",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_success\"\n}",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_declined\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -930,7 +930,7 @@
             "url": "{{order_url}}/orders",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_success\"\n}",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_declined\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -972,7 +972,7 @@
             "url": "{{order_url}}/orders",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_declined\"\n}",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"payment_token\": \"tok_success\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1671,6 +1671,253 @@
           }
         }
       ]
+    },
+    {
+      "name": "Integration Engine: whole order",
+      "item": [
+        {
+          "name": "Stock before",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"stock_before\", pm.response.json().on_hand);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        },
+        {
+          "name": "Totals before",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"orders_before\", pm.response.json().order_count);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{customer_url}}/customers/{{customer_id}}/order-summary"
+          }
+        },
+        {
+          "name": "Place an order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"flow_order_id\", pm.response.json().id);",
+                  "pm.collectionVariables.set(\"tries\", 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{order_url}}/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"payment_token\": \"tok_duplicate_webhook\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Order is confirmed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const tries = Number(pm.collectionVariables.get(\"tries\") || 0);",
+                  "if (!(pm.response.json().status === \"confirmed\") && tries < 30) {",
+                  "  pm.collectionVariables.set(\"tries\", tries + 1);",
+                  "  setTimeout(() => {}, 500);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"tries\", 0);",
+                  "  pm.test(\"Is confirmed\", () => pm.expect(pm.response.json().status).to.eql(\"confirmed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{order_url}}/orders/{{flow_order_id}}"
+          }
+        },
+        {
+          "name": "It was paid once (Engine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One successful payment\", () => pm.expect(pm.response.json().items.map(p => p.status)).to.eql([\"succeeded\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments?order_id={{flow_order_id}}"
+          }
+        },
+        {
+          "name": "Stock went down by one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One less\", () => pm.expect(pm.response.json().on_hand).to.eql(Number(pm.collectionVariables.get(\"stock_before\")) - 1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        },
+        {
+          "name": "Customer's totals went up by one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = Number(pm.collectionVariables.get(\"orders_before\")) + 1;",
+                  "const tries = Number(pm.collectionVariables.get(\"tries\") || 0);",
+                  "if (!(pm.response.json().order_count === expected) && tries < 30) {",
+                  "  pm.collectionVariables.set(\"tries\", tries + 1);",
+                  "  setTimeout(() => {}, 500);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"tries\", 0);",
+                  "  pm.test(\"One more order\", () => pm.expect(pm.response.json().order_count).to.eql(expected));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{customer_url}}/customers/{{customer_id}}/order-summary"
+          }
+        },
+        {
+          "name": "Unsigned payment result is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Names the problem\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_SIGNATURE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{engine_url}}/webhooks/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_type\": \"payment.succeeded\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -1736,6 +1983,26 @@
     },
     {
       "key": "payment_id",
+      "value": ""
+    },
+    {
+      "key": "engine_url",
+      "value": "http://localhost:8005/api/v1"
+    },
+    {
+      "key": "flow_order_id",
+      "value": ""
+    },
+    {
+      "key": "stock_before",
+      "value": ""
+    },
+    {
+      "key": "orders_before",
+      "value": ""
+    },
+    {
+      "key": "tries",
       "value": ""
     }
   ]

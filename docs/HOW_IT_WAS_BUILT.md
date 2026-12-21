@@ -2,7 +2,7 @@
 
 This guide explains each step taken so far and why. You don't need programming experience to follow it. It is updated after every milestone.
 
-**Progress:** planning and the first five building milestones are finished. Five milestones are still to come.
+**Progress:** planning and the first six building milestones are finished. Four milestones are still to come.
 
 ## What is SyncBridge?
 
@@ -15,7 +15,7 @@ Think of an online shop. Behind it are several separate systems:
 
 These systems don't naturally talk to each other. If one stops working halfway through an order, a customer could pay for something that never ships.
 
-SyncBridge is the **coordinator** between them. When an order arrives, it will make sure each system does its part, in the right order. If something goes wrong, it will try again or undo what was already done.
+SyncBridge is the **coordinator** between them. When an order arrives, it makes sure each system does its part, in the right order. Trying again and undoing things when something goes wrong come in the next milestone.
 
 No real money is involved. Payments are pretend.
 
@@ -143,7 +143,7 @@ This is the order desk. When someone orders, it:
 3. **Switched off RabbitMQ and Redis, and kept ordering.** Every order was accepted, and every message arrived once they were back.
 4. **Broke six rules on purpose**, one at a time. The tests noticed every one.
 
-For now the messages wait, because nobody is there to collect them. The coordinator, which collects them, comes in Milestone 6.
+At this point the messages waited, because nobody was there to collect them. The coordinator, which collects them, came in Milestone 6.
 
 ## Step 6: Build the Payment Service (Milestone 5)
 
@@ -181,7 +181,42 @@ To practise different situations, each order carries a pretend card with a name 
 3. **Stopped the bank halfway through a payment.** When it started again, it finished the job.
 4. **Ran two copies of the bank at once.** They shared the work without repeating each other.
 
-The coordinator doesn't exist yet, so for now nobody answers the bank's calls. That changes in the next milestone.
+The coordinator, which answers the bank's calls, came in the next step.
+
+## Step 7: Build the coordinator (Milestone 6)
+
+This is the part that connects everything. Until now, each system worked alone. Now an order goes from start to finish without anyone touching it:
+
+1. The order desk says "a new order has arrived".
+2. The coordinator asks the bank to take the payment.
+3. The bank calls back: "it worked".
+4. The coordinator marks the order as paid, takes the items off the shelf, and confirms the order.
+5. It adds the order to the customer's totals.
+
+This takes about two seconds.
+
+The coordinator is two programs. One is the **receptionist**: it answers the bank's calls, checks the wax seal and writes the result down. The other is the **worker**: it does the steps.
+
+**Rules it follows:**
+
+| Rule | Why |
+|---|---|
+| Tick off every step in a notebook | After a restart, it knows where to continue |
+| Throw a message away only when its work is done and written down | Otherwise a restart could lose an order |
+| The same message twice changes nothing | Messages sometimes arrive twice |
+| Refuse a payment result without the right seal | Someone could pretend that an order was paid |
+| Put a message that can't be handled in a special box | Someone can look at it later, and nothing is lost |
+
+**How we checked it:**
+
+1. **Wrote the tests first**, and saw them fail.
+2. **Ran all the real systems together** for the first time, and followed orders from start to finish.
+3. **Sent every message twice.** The customer paid once, and the stock went down once.
+4. **Stopped the worker in the middle of each step**, then started it again. Every order was finished.
+5. **Placed 50 orders at once** for 50 items. All 50 were completed, and the shelf was empty.
+6. **Restarted the post office (RabbitMQ) during an order.** This found a real mistake: the coordinator kept using a phone line that was already dead. Now it notices and dials again.
+
+**What it doesn't do yet:** if the bank says no, or the shelf is empty, the order stops and the reason is written down. It is not cancelled, and a customer who already paid does **not** get the money back yet. It also doesn't try again when another system is briefly down. All of that comes in Milestone 7.
 
 ## Problems we met, and how we solved them
 
@@ -192,13 +227,13 @@ The coordinator doesn't exist yet, so for now nobody answers the bank's calls. T
 | A Docker download was cut off | Ran it again |
 | Windows security blocked part of a database tool | Used the official version of the tool that doesn't contain that part, and left the security on |
 | MongoDB very occasionally failed the first time it started, because two copies of it wanted the same door | Gave each copy its own door number |
+| After RabbitMQ restarted, the coordinator used a connection that no longer worked | It now checks the connection first, and opens a new one |
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
 
 ## What comes next
 
 | Milestone | In simple terms |
 |---|---|
-| 6. Coordinator | Connect all the parts, so an order goes from start to finish |
 | 7. Recovery | Refund, cancel or try again when something fails |
 | 8. Monitoring | Let staff see what happened to each order |
 | 9. Dashboard | Show it all on a web page |
@@ -220,7 +255,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To stop it all and keep your data:
 
 ```powershell
 docker compose stop
@@ -240,6 +275,7 @@ docker compose stop
 | **Git and GitHub** | The history of the project, and the website that stores a copy |
 | **API key** | A password that one program uses to prove who it is to another |
 | **Message (event)** | A note that one program leaves for another, such as "a new order has arrived" |
+| **Dead-letter queue** | A box for messages that could not be handled, so they are not lost |
 | **Webhook** | A call that one program makes to another when something has happened |
 | **Log** | A diary that a program writes about what it did |
 | **Milestone** | A piece of work that is finished and checked before the next begins |

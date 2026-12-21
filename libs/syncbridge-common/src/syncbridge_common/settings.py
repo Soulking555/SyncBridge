@@ -1,8 +1,8 @@
 """Configuration read from environment variables and checked at startup."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr, ValidationError, field_validator
+from pydantic import AfterValidator, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsError
 
 MIN_KEY_LENGTH = 32
@@ -13,9 +13,26 @@ class ConfigurationError(Exception):
     """Configuration is missing or unsafe. The message never contains a value."""
 
 
-class ServiceSettings(BaseSettings):
+def check_secret(secret: SecretStr) -> SecretStr:
+    value = secret.get_secret_value()
+    if value.startswith(PLACEHOLDER) or len(value) < MIN_KEY_LENGTH:
+        raise ValueError(f"needs at least {MIN_KEY_LENGTH} characters and no placeholder")
+    return secret
+
+
+StrongSecret = Annotated[SecretStr, AfterValidator(check_secret)]
+
+
+class ProcessSettings(BaseSettings):
+    """For any program, including one that answers no requests."""
+
     service_name: str
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+
+class ServiceSettings(ProcessSettings):
+    """For a program that others call."""
+
     api_keys: dict[str, SecretStr]
     """Caller name to key, as JSON: {"order-service": "..."}"""
 

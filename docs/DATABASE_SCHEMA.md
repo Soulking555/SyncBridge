@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, the `orders_db` collection in M4, and the `payments_db` tables in M5.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, the `orders_db` collection in M4, the `payments_db` tables in M5, and the `integration_db` tables in M6 except `failed_messages`, which comes in M7.
 
 ## Conventions
 

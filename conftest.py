@@ -37,6 +37,18 @@ def run_compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[
     )
 
 
+def create_vhost(env: dict[str, str], name: str) -> str:
+    """A separate area of RabbitMQ, where the packaged Engine does not take the messages.
+    Return its address."""
+    for command in (
+        ("add_vhost", name),
+        ("set_permissions", "-p", name, "syncbridge", *[".*"] * 3),
+    ):
+        result = run_compose(env, "exec", "-T", "rabbitmq", "rabbitmqctl", *command)
+        assert result.returncode == 0, result.stderr
+    return f"amqp://syncbridge:{env['RABBITMQ_PASSWORD']}@127.0.0.1:55672/{name}"
+
+
 @pytest.fixture(autouse=True)
 def keep_logging_configuration():
     """Building an application replaces the log handlers."""
@@ -61,6 +73,7 @@ def env() -> dict[str, str]:
         "CUSTOMER_SERVICE_HOST_PORT": "58002",
         "PAYMENT_SERVICE_HOST_PORT": "58003",
         "INVENTORY_SERVICE_HOST_PORT": "58004",
+        "ENGINE_API_HOST_PORT": "58005",
     }
 
 
