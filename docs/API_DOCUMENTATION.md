@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, built so far: the common rules, and the Customer, Inventory and Order Services. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules, and the Customer, Inventory, Order and Payment Services. The Payment Service already sends the payment webhook; the endpoint that receives it comes in M6. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -199,17 +199,37 @@ POST /payments
 { "order_id": "uuid", "amount_minor": 499800, "currency": "INR", "payment_token": "tok_success" }
 ```
 
-The order ID is the idempotency key. Refunding a payment that has not succeeded returns `409 PAYMENT_NOT_REFUNDABLE`.
+```json
+202 Accepted
+{
+  "id": "uuid",
+  "order_id": "uuid",
+  "amount_minor": 499800,
+  "currency": "INR",
+  "status": "pending",
+  "failure_code": null,
+  "created_at": "2026-12-18T10:00:00Z",
+  "updated_at": "2026-12-18T10:00:00Z",
+  "refunded_at": null
+}
+```
+
+- `status` is `pending`, `succeeded`, `failed` or `refunded`.
+- The order ID is the idempotency key. Repeating a request returns the payment as it is now; different values return `409 IDEMPOTENCY_CONFLICT`.
+- Finding by order returns `{ "items": [...] }` with one payment or none.
+- Refunding a payment that has not succeeded returns `409 PAYMENT_NOT_REFUNDABLE`. Repeating a refund returns the first one. A refund sends no webhook.
+- Unknown fields, such as a card number, are refused with `422`.
 
 **Test tokens**
 
 | Token | Behaviour |
 |---|---|
 | `tok_success` | Succeeds after about 1 second |
-| `tok_declined` | Declined |
+| `tok_declined` | Declined after about 1 second, with `card_declined` |
 | `tok_delayed` | Succeeds after 15 seconds |
 | `tok_duplicate_webhook` | Succeeds and sends the webhook twice |
 | `tok_no_webhook` | Succeeds but sends no webhook, to demonstrate reconciliation |
+| Any other `tok_` value | Declined, with `invalid_token` |
 
 ## Payment webhook
 
@@ -236,7 +256,7 @@ X-SyncBridge-Signature: t=1797588000,v1=<hex HMAC-SHA256 of "{t}.{raw body}">
 | 422 | Invalid content |
 | 503 | Could not store or publish; send again |
 
-Failed deliveries are retried after 5 s, 30 s, 2 min and 10 min. Each attempt is signed with a new timestamp but keeps the same `event_id`.
+Any answer other than `2xx`, or none within 5 seconds, is a failed delivery. It is retried after 5 s, 30 s, 2 min and 10 min, then given up. Each attempt is signed with a new timestamp but keeps the same `event_id`.
 
 ## Integration Engine: operator API
 

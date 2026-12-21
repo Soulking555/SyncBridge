@@ -10,13 +10,13 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from fastapi.testclient import TestClient
 from inventory_service.main import build_app
-from inventory_service.migrate import downgrade, upgrade
 from inventory_service.settings import InventorySettings
 from inventory_service.tables import metadata
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
+from syncbridge_common.postgres import downgrade, upgrade
 
 from conftest import run_compose
 
@@ -404,11 +404,11 @@ def test_migrations_build_exactly_the_tables_the_code_uses(stack):
         return result
 
     try:
-        upgrade(url)
+        upgrade("inventory_service", url)
         assert asyncio.run(compare()) == []
-        downgrade(url, "base")
+        downgrade("inventory_service", url, "base")
         tables = "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
         assert run_sql(url, tables) == [("alembic_version",)]
-        upgrade(url)
+        upgrade("inventory_service", url)
     finally:
         run_sql(f"{server}/postgres", "DROP DATABASE migration_check", isolation_level="AUTOCOMMIT")

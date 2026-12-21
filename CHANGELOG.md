@@ -27,6 +27,11 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - `order.created` events saved with the order and published to RabbitMQ, also after an outage.
   - Customer and product lookups cached in Redis for 60 seconds; ordering works without it.
   - Shared event envelope in `syncbridge-common`, Dockerfile and Compose entry, and Postman requests.
+- 2026-12-19: M5 Payment Service:
+  - Simulated payments decided by test tokens, one per order, and refunds in full. No real money or card fields.
+  - Results sent as signed webhooks, retried up to four times, and resumed after a restart.
+  - Webhook signing and checking in `syncbridge-common`.
+  - Dockerfile and Compose entry, Postman requests, and a new `WEBHOOK_SECRET` setting.
 
 ### Changed
 
@@ -34,6 +39,7 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
 - 2026-12-18: Python 3.14 instead of 3.12, and HTTPX2 instead of HTTPX (ADR-014).
 - 2026-12-19: PostgreSQL uses port 5433 instead of 5432 on the host, to avoid a local installation.
 - 2026-12-19: Amounts are in Indian rupees instead of US dollars (ADR-016). Order summaries in other currencies are rejected.
+- 2026-12-19: The Inventory Service's PostgreSQL connection and migration code moved to `syncbridge-common`, for other services to use.
 
 ### Fixed
 

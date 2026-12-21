@@ -3,7 +3,7 @@ name = "inventory-service"
 version = "0.1.0"
 description = "Products, stock and stock history"
 requires-python = ">=3.14,<3.15"
-dependencies = ["alembic", "asyncpg", "sqlalchemy[asyncio]>=2.0", "syncbridge-common", "uvicorn"]
+dependencies = ["syncbridge-common[postgres]", "uvicorn"]
 
 [build-system]
 requires = ["hatchling"]

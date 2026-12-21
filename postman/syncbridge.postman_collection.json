@@ -1247,6 +1247,430 @@
           }
         }
       ]
+    },
+    {
+      "name": "Payment Service",
+      "description": "Simulated payments. No real money or card data.",
+      "item": [
+        {
+          "name": "Start payment (Engine)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"paid_order_id\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"Is pending\", () => pm.expect(pm.response.json().status).to.eql(\"pending\"));",
+                  "pm.collectionVariables.set(\"payment_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 399800,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Repeat the same payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"Same payment\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"payment_id\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 399800,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Same order, different amount",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error is IDEMPOTENCY_CONFLICT\", () => pm.expect(pm.response.json().error.code).to.eql(\"IDEMPOTENCY_CONFLICT\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 1,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Too early to refund",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Error is PAYMENT_NOT_REFUNDABLE\", () => pm.expect(pm.response.json().error.code).to.eql(\"PAYMENT_NOT_REFUNDABLE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments/{{payment_id}}/refund"
+          }
+        },
+        {
+          "name": "Payment has succeeded",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The simulator needs about a second.",
+                  "setTimeout(() => {}, 2500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has succeeded\", () => pm.expect(pm.response.json().status).to.eql(\"succeeded\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments/{{payment_id}}"
+          }
+        },
+        {
+          "name": "Find by order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One payment\", () => pm.expect(pm.response.json().items.length).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments?order_id={{paid_order_id}}"
+          }
+        },
+        {
+          "name": "Refund",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Is refunded\", () => pm.expect(pm.response.json().status).to.eql(\"refunded\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments/{{payment_id}}/refund"
+          }
+        },
+        {
+          "name": "Repeat the refund",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Still refunded\", () => pm.expect(pm.response.json().status).to.eql(\"refunded\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments/{{payment_id}}/refund"
+          }
+        },
+        {
+          "name": "Start payment that is declined",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"paid_order_id\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"payment_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 399800,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_declined\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Payment was declined",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The simulator needs about a second.",
+                  "setTimeout(() => {}, 2500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has failed\", () => pm.expect(pm.response.json().status).to.eql(\"failed\"));",
+                  "pm.test(\"Says why\", () => pm.expect(pm.response.json().failure_code).to.eql(\"card_declined\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments/{{payment_id}}"
+          }
+        },
+        {
+          "name": "Client may not start payments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Error is FORBIDDEN\", () => pm.expect(pm.response.json().error.code).to.eql(\"FORBIDDEN\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 399800,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Card fields are refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Error is VALIDATION_FAILED\", () => pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_FAILED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{payment_url}}/payments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{paid_order_id}}\",\n  \"amount_minor\": 399800,\n  \"currency\": \"INR\",\n  \"payment_token\": \"tok_success\",\n  \"card_number\": \"not accepted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -1300,6 +1724,18 @@
     },
     {
       "key": "placed_order_id",
+      "value": ""
+    },
+    {
+      "key": "payment_url",
+      "value": "http://localhost:8003/api/v1"
+    },
+    {
+      "key": "paid_order_id",
+      "value": ""
+    },
+    {
+      "key": "payment_id",
       "value": ""
     }
   ]

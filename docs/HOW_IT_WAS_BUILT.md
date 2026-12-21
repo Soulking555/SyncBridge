@@ -2,7 +2,7 @@
 
 This guide explains each step taken so far and why. You don't need programming experience to follow it. It is updated after every milestone.
 
-**Progress:** planning and the first four building milestones are finished. Six milestones are still to come.
+**Progress:** planning and the first five building milestones are finished. Five milestones are still to come.
 
 ## What is SyncBridge?
 
@@ -145,6 +145,44 @@ This is the order desk. When someone orders, it:
 
 For now the messages wait, because nobody is there to collect them. The coordinator, which collects them, comes in Milestone 6.
 
+## Step 6: Build the Payment Service (Milestone 5)
+
+This is a **pretend** bank. It never touches real money, and it has nowhere to type a card number. It can:
+
+- take a payment for an order
+- give the money back (a refund)
+- tell the coordinator how each payment went
+
+To practise different situations, each order carries a pretend card with a name that decides what happens:
+
+| Pretend card | What happens |
+|---|---|
+| `tok_success` | The payment works after about a second |
+| `tok_declined` | The bank says no |
+| `tok_delayed` | It works, but takes 15 seconds |
+| `tok_duplicate_webhook` | It works, and the bank tells us twice |
+| `tok_no_webhook` | It works, but the bank forgets to tell us |
+
+**How does the bank tell us the result?** It calls us back when it knows. This is called a **webhook**. It is like a shop that phones you when your parcel is ready, so you don't have to keep asking.
+
+**Rules it follows:**
+
+| Rule | Why |
+|---|---|
+| One payment per order, even if asked many times | Nobody should pay twice |
+| A refund happens only once, and only for a payment that worked | Nobody should be given money twice either |
+| Each call is signed with a secret, like a wax seal on a letter | So nobody else can pretend to be the bank |
+| If nobody answers the call, it tries again after 5 seconds, 30 seconds, 2 minutes and 10 minutes | The other side may just be restarting |
+
+**How we checked it:**
+
+1. **Wrote the tests first**, and saw them fail.
+2. **Built a fake coordinator** that refused calls or didn't answer, and then accepted. The bank kept trying until it got through.
+3. **Stopped the bank halfway through a payment.** When it started again, it finished the job.
+4. **Ran two copies of the bank at once.** They shared the work without repeating each other.
+
+The coordinator doesn't exist yet, so for now nobody answers the bank's calls. That changes in the next milestone.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -160,7 +198,6 @@ For now the messages wait, because nobody is there to collect them. The coordina
 
 | Milestone | In simple terms |
 |---|---|
-| 5. Payments | Pretend to take payments |
 | 6. Coordinator | Connect all the parts, so an order goes from start to finish |
 | 7. Recovery | Refund, cancel or try again when something fails |
 | 8. Monitoring | Let staff see what happened to each order |
@@ -183,7 +220,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, and <http://localhost:8001/docs> for the Order Service. To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To stop it all and keep your data:
 
 ```powershell
 docker compose stop
@@ -203,5 +240,6 @@ docker compose stop
 | **Git and GitHub** | The history of the project, and the website that stores a copy |
 | **API key** | A password that one program uses to prove who it is to another |
 | **Message (event)** | A note that one program leaves for another, such as "a new order has arrived" |
+| **Webhook** | A call that one program makes to another when something has happened |
 | **Log** | A diary that a program writes about what it did |
 | **Milestone** | A piece of work that is finished and checked before the next begins |

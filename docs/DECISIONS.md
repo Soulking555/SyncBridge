@@ -6,7 +6,7 @@ ADR-001 to ADR-013 were **Accepted** on 2026-12-18. Later entries state their ow
 
 ## Questions from planning
 
-Q1 was answered on 2026-12-18: the project moved to `C:\dev\SyncBridge`. On 2026-12-19 the owner chose Indian rupees for Q4 and started M3 with payment first (Q2). Q3 was approved with the recommended option and can still change before M5.
+Q1 was answered on 2026-12-18: the project moved to `C:\dev\SyncBridge`. On 2026-12-19 the owner chose Indian rupees for Q4 and started M3 with payment first (Q2). Q3 was approved with the recommended option and built in M5.
 
 | # | Question | Recommended | Alternative | Needed by |
 |---|---|---|---|---|
@@ -196,3 +196,17 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | Unknown customers and products are not cached | A new one can be ordered at once |
 | Readiness checks only MongoDB | Orders are still accepted without RabbitMQ and Redis |
 | The event includes the payment token | It is a simulated token, and the Engine needs it to request payment. It is never logged or returned |
+
+## ADR-019: Payment Service details
+
+**Status:** Accepted, 2026-12-19. Reported to the owner at the end of M5.
+
+| Decision | Why |
+|---|---|
+| Results and webhooks are handled by two background tasks inside the service, which check the database twice a second | Work survives a restart because it is in the database, and no extra program is needed |
+| Several copies of the service can run. Each skips rows that another has taken | Standard PostgreSQL row locks (`SKIP LOCKED`), so nothing is sent twice by accident |
+| No database transaction is open while a webhook is sent | A slow receiver would otherwise hold locks and connections |
+| A crash while sending can deliver a webhook twice | The alternative is losing it. Receivers recognise the repeated `event_id` (ADR-005) |
+| An unknown token is declined rather than refused | The order is then cancelled normally, instead of its workflow failing |
+| No `request_hash` column; the saved values are compared | They are stored anyway, as in ADR-017 |
+| PostgreSQL connection and migration code moved to `syncbridge-common`, as the optional extra `postgres` | Inventory, Payment and the Engine all need it. It is technical code (ADR-012), and services without PostgreSQL do not install it |

@@ -11,6 +11,7 @@ members = [
     "customer-service",
     "inventory-service",
     "order-service",
+    "payment-service",
     "syncbridge",
     "syncbridge-common",
 ]
@@ -315,21 +316,13 @@ name = "inventory-service"
 version = "0.1.0"
 source = { editable = "services/inventory-service" }
 dependencies = [
-    { name = "alembic" },
-    { name = "asyncpg" },
-    { name = "sqlalchemy", version = "2.1.10", source = { registry = "https://pypi.org/simple" }, extra = ["asyncio"], marker = "sys_platform != 'win32'" },
-    { name = "sqlalchemy", version = "2.1.10", source = { url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" }, extra = ["asyncio"], marker = "sys_platform == 'win32'" },
-    { name = "syncbridge-common" },
+    { name = "syncbridge-common", extra = ["postgres"] },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "alembic" },
-    { name = "asyncpg" },
-    { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform != 'win32'", specifier = ">=2.0" },
-    { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform == 'win32'", url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" },
-    { name = "syncbridge-common", editable = "libs/syncbridge-common" },
+    { name = "syncbridge-common", extras = ["postgres"], editable = "libs/syncbridge-common" },
     { name = "uvicorn" },
 ]
 
@@ -491,6 +484,23 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e9/ce/0bf7c22e0609798d79e7609842d93497002e563ad9d693d085687c758388/pamqp-6.0.0.tar.gz", hash = "sha256:3a6bde25adc93fc43755b16433f8f65aa761b43664d55f10c0e4cb1e4313eb94", size = 138642, upload-time = "2026-11-16T16:44:14.351Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/61/88/2f5e16eede479d4a20267f2715a80d89f12f6f20d4c436ed878f9a370f05/pamqp-6.0.0-py3-none-any.whl", hash = "sha256:28b6e4656b6a50463f3db9277d3410064fe8b0befa34a19ab71d83195215ec96", size = 33125, upload-time = "2026-11-16T16:44:13.066Z" },
+]
+
+[[package]]
+name = "payment-service"
+version = "0.1.0"
+source = { editable = "services/payment-service" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extra = ["postgres"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extras = ["postgres"], editable = "libs/syncbridge-common" },
+    { name = "uvicorn" },
 ]
 
 [[package]]
@@ -844,6 +854,7 @@ dev = [
     { name = "httpx2" },
     { name = "inventory-service" },
     { name = "order-service" },
+    { name = "payment-service" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -858,6 +869,7 @@ dev = [
     { name = "httpx2" },
     { name = "inventory-service", editable = "services/inventory-service" },
     { name = "order-service", editable = "services/order-service" },
+    { name = "payment-service", editable = "services/payment-service" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -873,11 +885,24 @@ dependencies = [
     { name = "pydantic-settings" },
 ]
 
+[package.optional-dependencies]
+postgres = [
+    { name = "alembic" },
+    { name = "asyncpg" },
+    { name = "sqlalchemy", version = "2.1.10", source = { registry = "https://pypi.org/simple" }, extra = ["asyncio"], marker = "sys_platform != 'win32'" },
+    { name = "sqlalchemy", version = "2.1.10", source = { url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" }, extra = ["asyncio"], marker = "sys_platform == 'win32'" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "alembic", marker = "extra == 'postgres'" },
+    { name = "asyncpg", marker = "extra == 'postgres'" },
     { name = "fastapi" },
     { name = "pydantic-settings" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform == 'win32' and extra == 'postgres'", url = "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/sqlalchemy-2.1.10-py3-none-any.whl" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "sys_platform != 'win32' and extra == 'postgres'", specifier = ">=2.0" },
 ]
+provides-extras = ["postgres"]
 
 [[package]]
 name = "truststore"

@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M4, Order Service. Built and verified; waiting for owner review before M5.
+**Current milestone:** M5, Payment Service. Built and verified; waiting for owner review before M6.
 **Last updated:** 2026-12-19
 
 | Status | Meaning |
@@ -89,6 +89,24 @@ Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
 | M4-8 | Fix a rare MongoDB first-start failure | Completed | Seen once in a full run and once in 98 starts under load. The real server now has its own port; full run passed. The load test was not repeated to the end, at the owner's request |
 | M4-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
 
-## M5 to M10
+M4 passed on GitHub for commit `8a161d7` (run 50500084496).
+
+## M5: Payment Service
+
+Evidence is from 2026-12-19. "Full run" is `uv run python -m pytest --cov`.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M5-1 | Simulated payments with test tokens, one per order | Completed | Full run: 374 passed, 96% coverage; every token behaves as documented |
+| M5-2 | Refunds, once per payment | Completed | Full run, including 5 simultaneous refunds |
+| M5-3 | Webhook signing and checking | Completed | Full run: wrong secret, changed body and old time are rejected |
+| M5-4 | Webhook delivery with retries | Completed | Full run, against a stand-in receiver that refuses, hangs and then accepts |
+| M5-5 | Shared PostgreSQL code; Inventory Service moved onto it | Completed | Full run: the Inventory tests still pass |
+| M5-6 | Dockerfile and Compose entry | Completed | All eight containers healthy; returns 503 while PostgreSQL is stopped, then recovers and resumes webhooks |
+| M5-7 | Postman requests | Completed | Run with Newman: 45 requests, 82 checks, 0 failures |
+| M5-8 | Tests proven to catch faults | Completed | Three rules broken one at a time in a temporary copy; tests failed each time |
+| M5-9 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
+
+## M6 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

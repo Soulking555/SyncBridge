@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Any
 
-from sqlalchemy import Select, insert, select, text, tuple_, update
+from sqlalchemy import Select, insert, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -153,7 +153,3 @@ class InventoryDatabase:
     async def transaction(self) -> AsyncIterator[InventoryRepository]:
         async with self.engine.begin() as connection:
             yield InventoryRepository(connection)
-
-    async def ping(self) -> None:
-        async with self.engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))

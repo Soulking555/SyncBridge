@@ -5,6 +5,9 @@ description = "Shared technical code for SyncBridge services"
 requires-python = ">=3.14,<3.15"
 dependencies = ["fastapi", "pydantic-settings"]
 
+[project.optional-dependencies]
+postgres = ["alembic", "asyncpg", "sqlalchemy[asyncio]>=2.0"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

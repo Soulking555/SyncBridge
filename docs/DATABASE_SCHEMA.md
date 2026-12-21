@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, and the `orders_db` collection in M4.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, the `orders_db` collection in M4, and the `payments_db` tables in M5.
 
 ## Conventions
 
@@ -163,8 +163,7 @@ The locks make competing orders take turns, which prevents overselling. A fixed 
 | Column | Type | Rules |
 |---|---|---|
 | `id` | uuid | Primary key |
-| `order_id` | uuid | Unique: one payment per order |
-| `request_hash` | char(64) | Detects reuse with different values |
+| `order_id` | uuid | Unique: one payment per order. A repeated request is compared with the saved values |
 | `amount_minor` | bigint | `> 0` |
 | `currency` | char(3) | Required |
 | `payment_token` | varchar(32) | Simulated token |
@@ -186,7 +185,7 @@ Index: partial on `settle_after` where `status = 'pending'`.
 | `payload` | jsonb | Required |
 | `status` | varchar(16) | `pending`, `delivered`, `exhausted`, `suppressed` |
 | `attempts` | integer | Default 0 |
-| `next_attempt_at` | timestamptz | Null when finished |
+| `next_attempt_at` | timestamptz | Null when finished. Moved ahead while sending, so that no other copy of the service sends the same webhook |
 | `last_response_code` | integer | May be null |
 | `created_at`, `delivered_at` | timestamptz | `delivered_at` may be null |
 
