@@ -15,7 +15,9 @@ from syncbridge_common.settings import ConfigurationError, load_settings
 
 from integration_engine.clients import ServiceClients
 from integration_engine.consumer import EventConsumer
+from integration_engine.failures import FailureRecorder
 from integration_engine.main import quieten_libraries
+from integration_engine.reconciliation import Reconciler
 from integration_engine.repository import EngineDatabase
 from integration_engine.service import OrderWorkflow
 from integration_engine.settings import WorkerSettings
@@ -59,17 +61,28 @@ async def run_worker(
     )
     rabbitmq_url = settings.rabbitmq_url.get_secret_value()
     publisher = RabbitPublisher(rabbitmq_url, declare_queues)
-    workflow = OrderWorkflow(EngineDatabase(engine), services, publisher)
+    database = EngineDatabase(engine)
+    workflow = OrderWorkflow(database, services, publisher)
+    reconciler = Reconciler(
+        database,
+        services,
+        publisher,
+        settings.reconcile_after_seconds,
+        settings.reconcile_every_seconds,
+    )
     consumer = EventConsumer(
         rabbitmq_url,
         workflow.handle,
+        FailureRecorder(database).record,
         settings.messages_at_once,
         settings.retry_seconds,
+        settings.retry_delays_seconds,
         on_connected,
     )
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(consumer.run())
+            tasks.create_task(reconciler.run())
             if settings.alive_file:
                 tasks.create_task(report_alive(Path(settings.alive_file), consumer, engine))
     finally:

@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 from integration_engine.clients import ServiceClients
 from integration_engine.consumer import EventConsumer
 from integration_engine.main import build_app
-from integration_engine.models import CannotProcess, InsufficientStock, ServiceCallFailed
+from integration_engine.models import (
+    CannotProcess,
+    InsufficientStock,
+    ServiceCallFailed,
+    TemporaryFailure,
+)
 from integration_engine.settings import ApiSettings, WorkerSettings
 from pydantic import SecretStr
 from syncbridge_common.rabbitmq import PublishError
@@ -149,6 +154,26 @@ def test_failed_call_is_described_without_private_data(answer):
     assert "Private" not in str(failure.value)
 
 
+@pytest.mark.parametrize(
+    ("answer", "is_temporary"),
+    [
+        (httpx2.ConnectError(""), True),
+        (httpx2.ReadTimeout(""), True),
+        (error(429, "TOO_MANY"), True),
+        (error(500, "INTERNAL_ERROR"), True),
+        (error(503, "DEPENDENCY_UNAVAILABLE"), True),
+        (error(401, "UNAUTHORIZED"), False),
+        (error(404, "NOT_FOUND"), False),
+        (error(409, "IDEMPOTENCY_CONFLICT"), False),
+        (error(422, "VALIDATION_ERROR"), False),
+    ],
+)
+def test_only_failures_that_may_pass_are_temporary(answer, is_temporary):
+    with pytest.raises(ServiceCallFailed) as failure:
+        deduct(answer)
+    assert isinstance(failure.value, TemporaryFailure) == is_temporary
+
+
 # What happens to a message
 
 
@@ -156,37 +181,55 @@ class FakeMessage:
     routing_key, message_id = "order.created", ID
     body = json.dumps(WEBHOOK | {"source": "test"}).encode()
 
-    def __init__(self) -> None:
+    def __init__(self, attempt: int) -> None:
+        self.headers = {"x-attempt": attempt}
         self.answers: list[str] = []
 
     async def ack(self):
         self.answers.append("done")
 
     async def nack(self, requeue):
-        self.answers.append("try again" if requeue else "set aside")
-
-    async def reject(self, requeue):
-        await self.nack(requeue)
+        assert requeue
+        self.answers.append("back to the queue")
 
 
 @pytest.mark.parametrize(
-    ("problem", "answer"),
+    ("problem", "attempt", "answers"),
     [
-        (None, "done"),
-        (ConnectionRefusedError(), "try again"),
-        (TimeoutError(), "try again"),
-        (PublishError(), "try again"),
-        (CannotProcess(), "set aside"),
-        (ServiceCallFailed(), "set aside"),
-        (KeyError(), "set aside"),
+        (None, 1, ["done"]),
+        (ConnectionRefusedError(), 1, ["back to the queue"]),
+        (TimeoutError(), 1, ["back to the queue"]),
+        (PublishError(), 1, ["back to the queue"]),
+        (TemporaryFailure(), 1, ["wait 5", "done"]),
+        (TemporaryFailure(), 2, ["wait 30", "done"]),
+        (TemporaryFailure(), 3, ["set aside", "done"]),
+        (CannotProcess(), 1, ["set aside", "done"]),
+        (ServiceCallFailed(), 1, ["set aside", "done"]),
+        (KeyError(), 1, ["set aside", "done"]),
     ],
 )
-def test_message_is_tried_again_only_when_the_engine_itself_has_an_outage(problem, answer):
-    async def handle(event):
+@pytest.mark.parametrize("can_store", [True, False])
+def test_message_is_kept_somewhere_before_it_is_acknowledged(problem, attempt, answers, can_store):
+    async def handle(event, is_last_attempt):
+        assert is_last_attempt == (attempt == 3)
         if problem:
             raise problem
 
-    message = FakeMessage()
-    consumer = EventConsumer("amqp://unused", handle, messages_at_once=1, retry_seconds=0)
-    asyncio.run(consumer._on_message(message))
-    assert message.answers == [answer]
+    message = FakeMessage(attempt)
+
+    def keep(answer):
+        async def store(*_):
+            if not can_store:
+                raise ConnectionError
+            message.answers.append(answer)
+
+        return store
+
+    consumer = EventConsumer(
+        "amqp://unused", handle, None, messages_at_once=1, retry_seconds=0, retry_delays=[5, 30]
+    )
+    consumer.send_later = [keep("wait 5"), keep("wait 30")]
+    consumer.set_aside = keep("set aside")
+    asyncio.run(consumer._on_message("integration.order-created", message))
+    stored = len(answers) == 1 or can_store
+    assert message.answers == (answers if stored else ["back to the queue"])

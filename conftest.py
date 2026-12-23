@@ -74,6 +74,10 @@ def env() -> dict[str, str]:
         "PAYMENT_SERVICE_HOST_PORT": "58003",
         "INVENTORY_SERVICE_HOST_PORT": "58004",
         "ENGINE_API_HOST_PORT": "58005",
+        # Shorter than normal, but tok_delayed (15 seconds) is still settled by its webhook.
+        "RETRY_DELAYS_SECONDS": "[2, 8, 15]",
+        "RECONCILE_AFTER_SECONDS": "20",
+        "RECONCILE_EVERY_SECONDS": "1",
     }
 
 

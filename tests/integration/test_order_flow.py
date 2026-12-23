@@ -174,21 +174,39 @@ def test_orders_continue_after_the_engine_loses_rabbitmq(stack, shop):
 
 
 @pytest.mark.parametrize(
-    ("token", "quantity", "reason", "order_status"),
+    ("token", "quantity", "reason", "payment_status"),
     [
-        ("tok_declined", 1, "payment_declined", "pending"),
-        ("tok_success", 11, "insufficient_stock", "paid"),
+        ("tok_declined", 1, "payment_declined", "failed"),
+        ("tok_success", 11, "insufficient_stock", "refunded"),
     ],
 )
-def test_order_that_cannot_complete_stops_and_is_recorded(
-    shop, token, quantity, reason, order_status
-):
-    """Cancelling and refunding come in M7."""
+def test_order_that_cannot_complete_is_undone(shop, token, quantity, reason, payment_status):
     order_id = shop.order(token, quantity)
-    wait_until(lambda: shop.workflow(order_id) == f"failed|{reason}")
-    assert shop.status(order_id) == order_status
+    wait_until(lambda: shop.workflow(order_id) == f"cancelled|{reason}")
+    order = shop.http.get(f"{ORDERS}/orders/{order_id}").json()
+    assert (order["status"], order["cancellation_reason"]) == ("cancelled", reason)
+    assert [payment["status"] for payment in shop.payments(order_id)] == [payment_status]
     assert shop.stock() == 10
     assert shop.summary() == (0, 0)
+
+
+def test_order_completes_after_a_service_was_down(stack, shop):
+    order_id = shop.order("tok_delayed")
+    wait_until(lambda: shop.workflow(order_id) == "awaiting_payment|")
+    assert run_compose(stack, "stop", "inventory-service").returncode == 0
+    wait_until(lambda: shop.status(order_id) == "paid")
+    result = run_compose(stack, "up", "--detach", "--wait", "inventory-service")
+    assert result.returncode == 0, result.stderr
+    wait_until(lambda: shop.workflow(order_id) == "completed|")
+    assert shop.stock() == 8
+    assert shop.summary() == (1, 499800)
+
+
+def test_order_completes_although_its_webhook_never_arrives(shop):
+    order_id = shop.order("tok_no_webhook")
+    wait_until(lambda: shop.workflow(order_id) == "completed|")
+    assert shop.stock() == 8
+    assert len(shop.payments(order_id)) == 1
 
 
 def test_many_orders_at_once_all_complete(shop):

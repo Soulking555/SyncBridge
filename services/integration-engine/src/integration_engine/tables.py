@@ -12,6 +12,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     Uuid,
     text,
 )
@@ -89,6 +90,24 @@ activity_log = Table(
 )
 Index("activity_log_by_workflow", activity_log.c.workflow_id, activity_log.c.id)
 Index("activity_log_newest_first", activity_log.c.created_at.desc())
+
+failed_messages = Table(
+    "failed_messages",
+    metadata,
+    Column("id", Uuid(as_uuid=False), primary_key=True),
+    Column("event_id", Uuid(as_uuid=False)),
+    Column("workflow_id", Uuid(as_uuid=False), ForeignKey("workflows.id")),
+    Column("source_queue", String(100), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("error", String(500), nullable=False),
+    Column("attempts", Integer, nullable=False),
+    Column("status", String(16), nullable=False),
+    moment("failed_at"),
+    moment("retried_at", nullable=True),
+    Column("retried_by", String(100)),
+    CheckConstraint("status IN ('open', 'retried')", name="failed_messages_status_known"),
+)
+Index("failed_messages_by_status", failed_messages.c.status, failed_messages.c.failed_at.desc())
 
 webhook_events = Table(
     "webhook_events",

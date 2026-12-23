@@ -1,6 +1,6 @@
 # Database Schema
 
-Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, the `orders_db` collection in M4, the `payments_db` tables in M5, and the `integration_db` tables in M6 except `failed_messages`, which comes in M7.
+Status: **approved design**. Tables and collections are built in the milestone shown. The empty PostgreSQL databases and all database users were created in M1, the `customers_db` collections in M2, the `inventory_db` tables in M3, the `orders_db` collection in M4, the `payments_db` tables in M5, the `integration_db` tables in M6, and `failed_messages` in M7.
 
 ## Conventions
 
@@ -264,7 +264,7 @@ Indexes: `(workflow_id, id)`; `(created_at desc)`.
 | `id` | uuid | Primary key |
 | `event_id` | uuid | Null if unreadable |
 | `workflow_id` | uuid | Null if not identifiable |
-| `source_queue` | varchar(100) | Required |
+| `source_queue` | varchar(100) | Required; `unknown` if the Engine did not put the message in the dead-letter queue |
 | `body` | text | Original message |
 | `error` | varchar(500) | Sanitized |
 | `attempts` | integer | Required |

@@ -1,6 +1,6 @@
 """Configuration of the Engine's two programs."""
 
-from pydantic import SecretStr
+from pydantic import NonNegativeFloat, PositiveFloat, SecretStr
 from syncbridge_common.settings import ProcessSettings, ServiceSettings, StrongSecret
 
 
@@ -32,5 +32,10 @@ class WorkerSettings(ProcessSettings):
     """For each queue."""
     retry_seconds: float = 2
     """Wait before reconnecting, or before a message is tried again, during an outage."""
+    retry_delays_seconds: tuple[PositiveFloat, ...] = (5, 30, 120)
+    """Waits before each new attempt after a temporary failure of another service."""
+    reconcile_after_seconds: NonNegativeFloat = 120
+    """How long to wait for a payment's webhook before asking the Payment Service."""
+    reconcile_every_seconds: PositiveFloat = 30
     alive_file: str | None = None
     """Touched every few seconds while the worker can do its job. Docker checks its age."""

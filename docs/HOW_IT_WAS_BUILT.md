@@ -216,7 +216,31 @@ The coordinator is two programs. One is the **receptionist**: it answers the ban
 5. **Placed 50 orders at once** for 50 items. All 50 were completed, and the shelf was empty.
 6. **Restarted the post office (RabbitMQ) during an order.** This found a real mistake: the coordinator kept using a phone line that was already dead. Now it notices and dials again.
 
-**What it doesn't do yet:** if the bank says no, or the shelf is empty, the order stops and the reason is written down. It is not cancelled, and a customer who already paid does **not** get the money back yet. It also doesn't try again when another system is briefly down. All of that comes in Milestone 7.
+**What it didn't do yet:** cancel an order, give money back, or try again. That came in Milestone 7.
+
+## Step 8: Clean up when something goes wrong (Milestone 7)
+
+Now the coordinator can also clean up after a problem.
+
+| What goes wrong | What it does |
+|---|---|
+| The bank says no | Cancels the order and writes down why |
+| The customer paid, but the shelf is empty | Gives the money back once, then cancels the order |
+| Another system doesn't answer | Tries again after 5 seconds, 30 seconds and 2 minutes |
+| It still doesn't work after that | Puts the message in a list of failed messages and marks the order as failed, for a person to look at |
+| The bank never calls back | After 2 minutes, calls the bank and asks |
+
+While one order waits for its next try, the others carry on. The waiting happens in RabbitMQ, so a restart doesn't lose it.
+
+**How we checked it:**
+
+1. **Wrote the tests first.**
+2. **Declined a payment, and ordered more than was in stock**, with all the real systems running. Both orders were cancelled, the money came back once, and the stock didn't change.
+3. **Switched off the Inventory Service in the middle of an order**, then switched it on again. The order was finished without help.
+4. **Used a test payment that never calls back.** The coordinator asked the bank and finished the order.
+5. **Stopped the worker in the middle of a refund and of a cancellation.** It finished both after a restart.
+
+**What it doesn't do yet:** a person can't press "try again" on a failed message, and can't see the list without opening the database. That comes in Milestone 8. Orders that failed before Milestone 7 stay as they are.
 
 ## Problems we met, and how we solved them
 
@@ -234,7 +258,6 @@ The coordinator is two programs. One is the **receptionist**: it answers the ban
 
 | Milestone | In simple terms |
 |---|---|
-| 7. Recovery | Refund, cancel or try again when something fails |
 | 8. Monitoring | Let staff see what happened to each order |
 | 9. Dashboard | Show it all on a web page |
 | 10. Final polish | Measure speed, check security and prepare a demo |
@@ -255,7 +278,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To watch orders being cancelled, run "Integration Engine: orders that fail" after it. To stop it all and keep your data:
 
 ```powershell
 docker compose stop

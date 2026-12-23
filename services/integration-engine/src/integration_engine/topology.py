@@ -1,10 +1,12 @@
 """The Engine's queues in RabbitMQ."""
 
-from aio_pika.abc import AbstractChannel, AbstractQueue
+from collections.abc import Sequence
+
+from aio_pika.abc import AbstractChannel, AbstractExchange, AbstractQueue
 from syncbridge_common.events import EXCHANGE
 
 DEAD_LETTER_QUEUE = "integration.dead-letter"
-"""Keeps every message that could not be processed."""
+"""Holds every message that could not be processed until it is recorded in the database."""
 
 QUEUES = {
     "integration.order-created": ["order.created"],
@@ -27,3 +29,22 @@ async def declare_queues(channel: AbstractChannel) -> list[AbstractQueue]:
             await queue.bind(exchange, event_type)
         queues.append(queue)
     return queues
+
+
+async def declare_retry_queues(
+    channel: AbstractChannel, delays: Sequence[float]
+) -> list[AbstractExchange]:
+    """Return an exchange for each delay. A message sent to it, with the name of a queue as its
+    routing key, waits and then goes to that queue only."""
+    exchanges = []
+    for delay in delays:
+        milliseconds = round(delay * 1000)
+        # A queue's time limit cannot be changed, so it is part of the name.
+        name = f"integration.retry.{milliseconds}ms"
+        exchange = await channel.declare_exchange(name, "fanout", durable=True)
+        # An expired message keeps its routing key, which the default exchange reads as a queue.
+        arguments = {"x-message-ttl": milliseconds, "x-dead-letter-exchange": ""}
+        queue = await channel.declare_queue(name, durable=True, arguments=arguments)
+        await queue.bind(exchange)
+        exchanges.append(exchange)
+    return exchanges

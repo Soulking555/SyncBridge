@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M6, Integration Engine, main flow. Built and verified; waiting for owner review before M7.
+**Current milestone:** M7, Integration Engine, failure handling. Built and verified; committed on owner request. M8 waits for approval.
 **Last updated:** 2026-12-22
 
 | Status | Meaning |
@@ -126,6 +126,25 @@ Evidence is from 2026-12-22. "Full run" is `uv run python -m pytest --cov`: 426 
 
 Rules were not broken on purpose this time, as they were in M2 to M5.
 
-## M7 to M10
+M5 and M6 passed on GitHub for commit `a96f166` (run 50874563264).
+
+## M7: Integration Engine, failure handling
+
+Evidence is from 2026-12-22. "Full run" is `uv run python -m pytest --cov`: 484 passed, 96% coverage. "Real services" means `tests/integration`, where nothing is a stand-in.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M7-1 | Declined payment: order cancelled, stock unchanged | Completed | Real services; also with every result sent twice |
+| M7-2 | Insufficient stock: one refund, order cancelled | Completed | Real services; also with the worker stopped during the refund and the cancellation |
+| M7-3 | Temporary failure: retried and completed | Completed | Real services, with the Inventory Service stopped during an order; full run for each of six calls |
+| M7-4 | Permanent failure: recorded and workflow `failed` | Completed | Full run: refused calls, exhausted retries, unreadable messages and unexpected errors |
+| M7-5 | Missing webhook: resolved by reconciliation | Completed | Real services with `tok_no_webhook`; full run also covers undecided, refunded and unknown payments |
+| M7-6 | `failed_messages` table and second migration | Completed | Full run: applied, reversed and reapplied; matches the code's tables. Applied to the development database |
+| M7-7 | Postman requests for orders that fail | Completed | Run with Newman: 71 requests, 104 checks, 0 failures |
+| M7-8 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md` and the files in `docs/` |
+
+An earlier full run also passed all 484 tests but ended with a cleanup error, because the computer slept for 48 minutes during it. The run above is a complete repeat. Rules were not broken on purpose, as in M6.
+
+## M8 to M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

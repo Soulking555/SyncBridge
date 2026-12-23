@@ -276,7 +276,8 @@ stateDiagram-v2
 - `cancelled` is a **business** outcome that was handled correctly. No action is needed.
 - `failed` is a **technical** outcome that needs an operator.
 - State changes are conditional updates (`WHERE status = <expected>`), so a late or duplicate message cannot move a workflow backwards. A payment result may arrive before the worker has recorded `awaiting_payment`; the handler accepts it from `in_progress` too.
-- **Until M7**, a declined payment or insufficient stock moves the workflow to `failed`, with the reason and `compensating` as the state to continue from. The order itself is not cancelled or refunded. A failed call is not retried: the workflow becomes `failed`, and the message goes to the dead-letter queue.
+- A workflow becomes `failed` in the same transaction that stores its message in `failed_messages`, so it always has a message to retry. The one exception is `payment_unresolved`, below.
+- A workflow that fails while it is being undone keeps its first reason, such as `insufficient_stock`.
 - An operator retry returns the workflow to the state it failed from: `compensating` if a refund or cancellation had begun, otherwise `in_progress`.
 
 ### 6.4 Failure handling
@@ -288,11 +289,14 @@ stateDiagram-v2
 | Event delivered twice | Completed steps are skipped; downstream calls are idempotent |
 | Webhook delivered twice | Unique event ID: acknowledged, with no second effect |
 | Webhook stored but not published | The Engine returns an error, so Payment sends it again; unpublished events are then published |
-| Webhook never arrives | A periodic job checks payments still waiting after 2 minutes |
+| Webhook never arrives | Every 30 seconds, a job asks Payment about orders that have waited for 2 minutes, and sends the result on as an event. An undecided payment is asked about again |
+| Payment does not exist, or was already refunded, and no webhook arrives | Workflow `failed`: `payment_unresolved` |
 | Payment declined | Order cancelled: `payment_declined` |
 | Insufficient stock after payment | Payment refunded, order cancelled: `insufficient_stock` |
 | Timeout, connection error, 429 or 5xx | Retried after 5 s, 30 s and 2 min |
 | Any other unexpected 4xx, or an unreadable message | Not retried; goes directly to the dead-letter queue |
+| Unexpected error inside the Engine | Not retried; dead-letter queue, and workflow `failed`: `engine_error` |
+| The Engine's own database or RabbitMQ is down | The message returns to its queue and does not use up an attempt |
 | Retries exhausted | Dead-letter queue → `failed_messages` → workflow `failed` → operator retry |
 | Customer sync fails permanently | Workflow `failed`, but the order stays `confirmed` |
 | Redis is down | Lookups go directly to the source service; sign-in continues without rate limiting, and a warning is logged |
@@ -300,7 +304,7 @@ stateDiagram-v2
 
 **Delivery guarantee:** messages arrive *at least once*. Combined with idempotent operations, each business effect happens once. SyncBridge does not claim exactly-once delivery.
 
-**Delayed retries in RabbitMQ:** each delay has a fanout exchange and a queue with a message time limit. Expired messages go through the default exchange back to the queue they came from, so a retry reaches only the consumer that failed. Attempt count is carried in a message header.
+**Delayed retries in RabbitMQ:** each delay has a fanout exchange and a queue with a message time limit. Expired messages go through the default exchange back to the queue they came from, so a retry reaches only the consumer that failed. Attempt count is carried in a message header. A message has four attempts in total, shared by the steps it causes. The delays are settings (`RETRY_DELAYS_SECONDS`), and each is part of its queue's name, because RabbitMQ cannot change the time limit of an existing queue.
 
 ## 7. Observability
 

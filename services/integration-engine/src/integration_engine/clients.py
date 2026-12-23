@@ -11,14 +11,28 @@ from integration_engine.models import (
     InsufficientStock,
     NewPayment,
     OrderDetails,
+    PaymentState,
     ServiceCallFailed,
+    TemporaryFailure,
 )
 
 INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK"
+TOO_MANY_REQUESTS = 429
 
 
 class PaymentReply(BaseModel):
     id: str
+
+
+class PaymentDetails(PaymentReply):
+    status: str
+    amount_minor: int
+    currency: str
+    failure_code: str | None
+
+
+class PaymentsReply(BaseModel):
+    items: list[PaymentDetails]
 
 
 class ItemReply(BaseModel):
@@ -63,6 +77,23 @@ class ServiceClients:
         }
         return (await self._call(PaymentReply, "POST", f"{self.payment_url}/payments", body)).id
 
+    async def find_payment(self, order_id: str) -> PaymentState | None:
+        url = f"{self.payment_url}/payments?order_id={order_id}"
+        reply = await self._call(PaymentsReply, "GET", url)
+        if not reply.items:
+            return None
+        payment = reply.items[0]  # An order has one payment at most.
+        return PaymentState(
+            payment_id=payment.id,
+            status=payment.status,
+            amount_minor=payment.amount_minor,
+            currency=payment.currency,
+            failure_code=payment.failure_code,
+        )
+
+    async def refund_payment(self, payment_id: str) -> None:
+        await self._send("POST", f"{self.payment_url}/payments/{payment_id}/refund")
+
     async def get_order(self, order_id: str) -> OrderDetails:
         reply = await self._call(OrderReply, "GET", f"{self.order_url}/orders/{order_id}")
         return self._to_details(reply)
@@ -70,6 +101,10 @@ class ServiceClients:
     async def set_order_status(self, order_id: str, status: str) -> OrderDetails:
         url = f"{self.order_url}/orders/{order_id}/status"
         return self._to_details(await self._call(OrderReply, "PATCH", url, {"status": status}))
+
+    async def cancel_order(self, order_id: str, reason: str) -> None:
+        url = f"{self.order_url}/orders/{order_id}/status"
+        await self._send("PATCH", url, {"status": "cancelled", "reason": reason})
 
     async def deduct_stock(self, order_id: str, items: dict[str, int]) -> None:
         body = {
@@ -111,10 +146,12 @@ class ServiceClients:
         try:
             response = await self.http.request(method, url, json=body, headers=headers)
         except httpx2.HTTPError as error:
-            raise ServiceCallFailed(f"No answer: {type(error).__name__}") from None
+            raise TemporaryFailure(f"No answer: {type(error).__name__}") from None
         if response.is_success:
             return response
         code = read_code(response)
         if response.status_code == 409 and code == INSUFFICIENT_STOCK:
             raise InsufficientStock("Not enough stock")
-        raise ServiceCallFailed(f"Answered {response.status_code} {code}".strip())
+        may_pass = response.is_server_error or response.status_code == TOO_MANY_REQUESTS
+        failure = TemporaryFailure if may_pass else ServiceCallFailed
+        raise failure(f"Answered {response.status_code} {code}".strip())

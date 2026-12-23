@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M6 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. Orders that fail stop and are recorded; undoing them comes in M7. See [TASKS.md](TASKS.md).
+> **Status: M7 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 

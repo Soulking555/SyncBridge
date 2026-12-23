@@ -247,9 +247,12 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8003
       INVENTORY_SERVICE_URL: http://inventory-service:8004
       SERVICE_API_KEY: ${INTEGRATION_ENGINE_API_KEY}
+      # Waits before a failed call is tried again, and before a missing payment result is asked for.
+      RETRY_DELAYS_SECONDS: "${RETRY_DELAYS_SECONDS:-[5, 30, 120]}"
+      RECONCILE_AFTER_SECONDS: ${RECONCILE_AFTER_SECONDS:-120}
+      RECONCILE_EVERY_SECONDS: ${RECONCILE_EVERY_SECONDS:-30}
       ALIVE_FILE: /tmp/alive
-    # The API creates the tables. The others are called by the worker, which sets an order aside
-    # if one of them does not answer.
+    # The API creates the tables. The others are called by the worker.
     depends_on:
       engine-api:
         condition: service_healthy

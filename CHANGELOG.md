@@ -38,6 +38,12 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Worker that records every step and attempt, and continues after a restart or a RabbitMQ outage.
   - Dead-letter queue that keeps every message that could not be processed.
   - Tests that run every real service together, two containers in Compose, and Postman requests for a whole order.
+- 2026-12-22: M7 Integration Engine, failure handling:
+  - A declined order is cancelled. An order without enough stock is refunded once and cancelled.
+  - Calls that fail for a while are tried again after 5 seconds, 30 seconds and 2 minutes.
+  - Messages that keep failing are recorded in the new `failed_messages` table, and their order is marked `failed`.
+  - Payment results whose webhook never arrived are found by asking the Payment Service.
+  - Optional settings for these delays, and Postman requests for orders that fail.
 
 ### Changed
 

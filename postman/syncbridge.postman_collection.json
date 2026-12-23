@@ -1918,6 +1918,261 @@
           }
         }
       ]
+    },
+    {
+      "name": "Integration Engine: orders that fail",
+      "item": [
+        {
+          "name": "Stock before the failing orders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"stock_before\", pm.response.json().on_hand);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        },
+        {
+          "name": "Order whose payment is declined",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"flow_order_id\", pm.response.json().id);",
+                  "pm.collectionVariables.set(\"tries\", 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{order_url}}/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"payment_token\": \"tok_declined\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Declined order is cancelled",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const tries = Number(pm.collectionVariables.get(\"tries\") || 0);",
+                  "if (!(pm.response.json().status === \"cancelled\") && tries < 30) {",
+                  "  pm.collectionVariables.set(\"tries\", tries + 1);",
+                  "  setTimeout(() => {}, 500);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"tries\", 0);",
+                  "  pm.test(\"Is cancelled, with the reason\", () => pm.expect([pm.response.json().status, pm.response.json().cancellation_reason]).to.eql([\"cancelled\", \"payment_declined\"]));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{order_url}}/orders/{{flow_order_id}}"
+          }
+        },
+        {
+          "name": "Its payment failed (Engine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One payment, failed\", () => pm.expect(pm.response.json().items.map(p => p.status)).to.eql([\"failed\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments?order_id={{flow_order_id}}"
+          }
+        },
+        {
+          "name": "Order for more than is in stock",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"flow_order_id\", pm.response.json().id);",
+                  "pm.collectionVariables.set(\"tries\", 0);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{order_url}}/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"{{customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{sku}}\",\n      \"quantity\": 1000\n    }\n  ],\n  \"payment_token\": \"tok_success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Out-of-stock order is cancelled",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const tries = Number(pm.collectionVariables.get(\"tries\") || 0);",
+                  "if (!(pm.response.json().status === \"cancelled\") && tries < 30) {",
+                  "  pm.collectionVariables.set(\"tries\", tries + 1);",
+                  "  setTimeout(() => {}, 500);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"tries\", 0);",
+                  "  pm.test(\"Is cancelled, with the reason\", () => pm.expect([pm.response.json().status, pm.response.json().cancellation_reason]).to.eql([\"cancelled\", \"insufficient_stock\"]));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{order_url}}/orders/{{flow_order_id}}"
+          }
+        },
+        {
+          "name": "Its payment was refunded (Engine)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One payment, refunded\", () => pm.expect(pm.response.json().items.map(p => p.status)).to.eql([\"refunded\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{integration_engine_key}}"
+              }
+            ],
+            "url": "{{payment_url}}/payments?order_id={{flow_order_id}}"
+          }
+        },
+        {
+          "name": "Stock is unchanged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Stock is unchanged\", () => pm.expect(pm.response.json().on_hand).to.eql(Number(pm.collectionVariables.get(\"stock_before\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{external_client_key}}"
+              }
+            ],
+            "url": "{{inventory_url}}/products/{{sku}}"
+          }
+        }
+      ]
     }
   ],
   "variable": [

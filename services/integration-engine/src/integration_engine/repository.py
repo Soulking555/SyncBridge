@@ -5,12 +5,28 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import case, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from integration_engine.models import Step, StepStatus, Workflow
-from integration_engine.tables import activity_log, webhook_events, workflow_steps, workflows
+from integration_engine.models import FailedMessage, Step, StepStatus, Workflow
+from integration_engine.tables import (
+    activity_log,
+    failed_messages,
+    webhook_events,
+    workflow_steps,
+    workflows,
+)
+
+WORKFLOW_COLUMNS = (
+    workflows.c.id,
+    workflows.c.order_id,
+    workflows.c.customer_id,
+    workflows.c.status,
+    workflows.c.correlation_id,
+    workflows.c.payment_id,
+    workflows.c.outcome_reason,
+)
 
 
 class EngineRepository:
@@ -19,7 +35,7 @@ class EngineRepository:
     def __init__(self, connection: AsyncConnection) -> None:
         self.connection = connection
 
-    async def add_workflow(self, workflow: Workflow, correlation_id: str, now: datetime) -> None:
+    async def add_workflow(self, workflow: Workflow, now: datetime) -> None:
         """Does nothing if the order already has a workflow."""
         await self.connection.execute(
             postgresql_insert(workflows)
@@ -27,7 +43,7 @@ class EngineRepository:
                 id=workflow.id,
                 order_id=workflow.order_id,
                 customer_id=workflow.customer_id,
-                correlation_id=correlation_id,
+                correlation_id=workflow.correlation_id,
                 status=workflow.status,
                 started_at=now,
                 updated_at=now,
@@ -37,15 +53,24 @@ class EngineRepository:
 
     async def lock(self, order_id: str) -> Workflow | None:
         """Nobody else can change the workflow until this transaction ends."""
-        columns = (
-            workflows.c.id,
-            workflows.c.order_id,
-            workflows.c.customer_id,
-            workflows.c.status,
+        statement = (
+            select(*WORKFLOW_COLUMNS).where(workflows.c.order_id == order_id).with_for_update()
         )
-        statement = select(*columns).where(workflows.c.order_id == order_id).with_for_update()
         row = (await self.connection.execute(statement)).mappings().first()
         return Workflow(**row) if row else None
+
+    async def find_overdue(self, awaiting_since: datetime, limit: int) -> list[Workflow]:
+        """Orders that have waited for their payment's result since this time or longer."""
+        statement = (
+            select(*WORKFLOW_COLUMNS)
+            .where(
+                workflows.c.status == "awaiting_payment",
+                workflows.c.awaiting_since <= awaiting_since,
+            )
+            .order_by(workflows.c.awaiting_since)
+            .limit(limit)
+        )
+        return [Workflow(**row) for row in (await self.connection.execute(statement)).mappings()]
 
     async def change(self, workflow_id: str, now: datetime, **values: Any) -> None:
         await self.connection.execute(
@@ -67,7 +92,13 @@ class EngineRepository:
         )
         statement = statement.on_conflict_do_update(
             index_elements=["workflow_id", "step"],
-            set_={"attempts": workflow_steps.c.attempts + 1, "started_at": now},
+            set_={
+                "attempts": workflow_steps.c.attempts + 1,
+                "started_at": now,
+                "status": case(
+                    (workflow_steps.c.status == "succeeded", "succeeded"), else_="pending"
+                ),
+            },
         ).returning(workflow_steps.c.attempts)
         return (await self.connection.execute(statement)).scalar_one()
 
@@ -108,6 +139,31 @@ class EngineRepository:
                 created_at=now,
             )
         )
+
+    async def add_failed_message(
+        self,
+        message: FailedMessage,
+        event_id: str | None,
+        workflow_id: str | None,
+        now: datetime,
+    ) -> bool:
+        """Return whether it is new. RabbitMQ can deliver the same failed message twice."""
+        added = await self.connection.execute(
+            postgresql_insert(failed_messages)
+            .values(
+                id=message.id,
+                event_id=event_id,
+                workflow_id=workflow_id,
+                source_queue=message.source_queue,
+                body=message.body,
+                error=message.error,
+                attempts=message.attempts,
+                status="open",
+                failed_at=now,
+            )
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
+        return added.rowcount == 1
 
     async def add_webhook(
         self, event_id: str, event_type: str, payload: dict[str, Any], now: datetime

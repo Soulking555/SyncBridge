@@ -13,6 +13,9 @@ Step = Literal[
     "stock_deducted",
     "order_confirmed",
     "customer_synced",
+    # To undo an order:
+    "payment_refunded",
+    "order_cancelled",
 ]
 StepStatus = Literal["pending", "succeeded", "failed"]
 
@@ -23,6 +26,9 @@ class Workflow:
     order_id: str
     customer_id: str
     status: Status
+    correlation_id: str
+    payment_id: str | None = None
+    outcome_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,30 @@ class OrderDetails:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class PaymentState:
+    """What the Payment Service says about an order's payment."""
+
+    payment_id: str
+    status: str
+    amount_minor: int
+    currency: str
+    failure_code: str | None
+
+
+@dataclass(frozen=True)
+class FailedMessage:
+    """A message that was given up, as it was received."""
+
+    id: str
+    body: str
+    source_queue: str
+    error: str
+    attempts: int
+    stop_reason: str | None
+    """Why its order must stop. None if the message says nothing about the order's progress."""
+
+
 class EngineError(Exception):
     """Base of the expected errors. Their text is safe to store and log."""
 
@@ -54,7 +84,11 @@ class InsufficientStock(EngineError):
 
 
 class ServiceCallFailed(EngineError):
-    """Another service did not answer, or refused."""
+    """Another service refused, and would refuse again."""
+
+
+class TemporaryFailure(ServiceCallFailed):
+    """Another service did not answer, or has a problem that may pass."""
 
 
 class CannotProcess(EngineError):

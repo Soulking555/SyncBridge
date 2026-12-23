@@ -17,7 +17,12 @@ from fastapi.testclient import TestClient
 from integration_engine.main import build_app
 from integration_engine.settings import ApiSettings, WorkerSettings
 from integration_engine.tables import metadata
-from integration_engine.topology import DEAD_LETTER_QUEUE, QUEUES, declare_queues
+from integration_engine.topology import (
+    DEAD_LETTER_QUEUE,
+    QUEUES,
+    declare_queues,
+    declare_retry_queues,
+)
 from integration_engine.worker import run_worker
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -33,6 +38,7 @@ pytestmark = pytest.mark.infrastructure
 
 SECRET = "w" * 32
 CUSTOMER = str(uuid.uuid4())
+RETRY_DELAYS = [0.1, 0.1, 0.1]
 STEPS = [
     "payment_requested",
     "payment_settled",
@@ -79,12 +85,20 @@ class OtherServices:
         self.payments: dict[str, str] = {}
         self.deducted: set[str] = set()
         self.summaries: dict[str, dict] = {}
+        self.refunded: set[str] = set()
+        self.reasons: dict[str, str] = {}
+        self.known_payment: dict | None = None
+        """What Payment answers when asked about an order."""
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path.removeprefix("/api/v1/").split("/")
         body = json.loads(request.content) if request.content else {}
         name = {"payments": "pay", "stock-deductions": "deduct", "customers": "sync"}.get(path[0])
         name = name or body.get("status", "read")
+        if path[-1] == "refund":
+            name = "refund"
+        elif name == "pay" and request.method == "GET":
+            name = "find"
         self.calls.append(name)
         self.requests.append(request)
         if action := self.before.get(name):
@@ -96,6 +110,12 @@ class OtherServices:
         if name == "pay":
             payment = self.payments.setdefault(body["order_id"], str(uuid.uuid4()))
             return httpx2.Response(202, json={"id": payment, "status": "pending"})
+        if name == "refund":
+            self.refunded.add(path[1])
+            return httpx2.Response(200, json={"id": path[1], "status": "refunded"})
+        if name == "find":
+            found = [self.known_payment] if self.known_payment else []
+            return httpx2.Response(200, json={"items": found})
         if name == "deduct":
             self.deducted.add(body["order_id"])
             return httpx2.Response(200, json={"status": "applied"})
@@ -105,6 +125,8 @@ class OtherServices:
         order_id = path[1]
         if name != "read":
             self.status[order_id] = name
+        if name == "cancelled":
+            self.reasons[order_id] = body["reason"]
         return httpx2.Response(200, json=self.order(order_id))
 
     def order(self, order_id):
@@ -141,7 +163,10 @@ def created_database(stack):
 
 @pytest.fixture
 def database_url(created_database):
-    run_sql(created_database, "TRUNCATE workflows, workflow_steps, activity_log, webhook_events")
+    run_sql(
+        created_database,
+        "TRUNCATE workflows, workflow_steps, activity_log, webhook_events, failed_messages",
+    )
     return created_database
 
 
@@ -151,7 +176,7 @@ def vhost_url(stack) -> str:
 
 
 class Broker:
-    """Sends events, and reads what ends up in the dead-letter queue."""
+    """Sends messages the way the services do."""
 
     def __init__(self, url: str) -> None:
         self.url = url
@@ -171,28 +196,21 @@ class Broker:
 
         self._run(publish)
 
+    def send_to_queue(self, queue: str, body: bytes) -> None:
+        async def publish(channel):
+            await channel.default_exchange.publish(aio_pika.Message(body), queue)
+
+        self._run(publish)
+
     def clear(self) -> None:
         async def purge(channel):
             await declare_queues(channel)
+            for exchange in await declare_retry_queues(channel, RETRY_DELAYS):
+                await (await channel.get_queue(exchange.name)).purge()
             for name in (*QUEUES, DEAD_LETTER_QUEUE):
                 await (await channel.get_queue(name)).purge()
 
         self._run(purge)
-
-    def dead_letters(self) -> list[bytes]:
-        async def read(channel):
-            queue = await channel.get_queue(DEAD_LETTER_QUEUE)
-            messages = [m async for m in _drain(queue)]
-            for message in messages:
-                await message.nack(requeue=True)
-            return [message.body for message in messages]
-
-        return self._run(read)
-
-
-async def _drain(queue):
-    while message := await queue.get(fail=False):
-        yield message
 
 
 @pytest.fixture
@@ -239,6 +257,8 @@ def settings(database_url, vhost_url) -> WorkerSettings:
         payment_service_url="http://payments",
         inventory_service_url="http://inventory",
         retry_seconds=0.1,
+        retry_delays_seconds=RETRY_DELAYS,
+        reconcile_every_seconds=0.1,
     )
 
 
@@ -320,6 +340,20 @@ def workflow(database_url, order_id):
     return read
 
 
+@pytest.fixture
+def failures(database_url):
+    """Reads the recorded failed messages: body, queue, error, attempts, and their order."""
+
+    def read():
+        return run_sql(
+            database_url,
+            "SELECT body, source_queue, error, attempts, order_id::text FROM failed_messages"
+            " LEFT JOIN workflows ON workflows.id = workflow_id ORDER BY failed_at",
+        )
+
+    return read
+
+
 def steps(url) -> dict[str, tuple]:
     rows = run_sql(url, "SELECT step, status, attempts FROM workflow_steps")
     return {step: (status, attempts) for step, status, attempts in rows}
@@ -336,7 +370,9 @@ def is_completed(workflow):
 # The successful path
 
 
-def test_order_goes_through_every_step(worker, broker, others, workflow, order_id, database_url):
+def test_order_goes_through_every_step(
+    worker, broker, others, workflow, order_id, database_url, failures
+):
     broker.send("order.created", created(order_id))
     wait_until(is_waiting(workflow))
     broker.send(*paid(order_id))
@@ -360,11 +396,11 @@ def test_order_goes_through_every_step(worker, broker, others, workflow, order_i
     assert sorted(activity) == sorted((step, "succeeded", 1) for step in STEPS)
     assert {request.headers["X-API-Key"] for request in others.requests} == {"e" * 32}
     assert all(uuid.UUID(request.headers["X-Correlation-ID"]) for request in others.requests)
-    assert broker.dead_letters() == []
+    assert failures() == []
 
 
 def test_every_event_twice_has_no_extra_effect(
-    worker, broker, others, workflow, order_id, database_url
+    worker, broker, others, workflow, order_id, database_url, failures
 ):
     first, result_event = created(order_id), paid(order_id)
     broker.send("order.created", first, first)
@@ -378,7 +414,7 @@ def test_every_event_twice_has_no_extra_effect(
     assert workflow() == ("completed", None, None)
     assert run_sql(database_url, "SELECT count(*) FROM workflows") == [(1,)]
     assert len(others.payments) == len(others.deducted) == len(others.summaries) == 1
-    assert broker.dead_letters() == []
+    assert failures() == []
 
 
 def test_result_may_arrive_before_the_payment_request_has_returned(
@@ -396,7 +432,7 @@ def test_result_may_arrive_before_the_payment_request_has_returned(
 
 @pytest.mark.parametrize("stopped_during", ["pay", "paid", "deduct", "confirmed", "sync"])
 def test_worker_stopped_during_a_step_resumes_after_restart(
-    settings, broker, others, workflow, order_id, stopped_during
+    settings, broker, others, workflow, order_id, stopped_during, failures
 ):
     reached = threading.Event()
 
@@ -418,11 +454,11 @@ def test_worker_stopped_during_a_step_resumes_after_restart(
             broker.send(*paid(order_id))
         wait_until(is_completed(workflow))
     assert len(others.payments) == len(others.deducted) == len(others.summaries) == 1
-    assert broker.dead_letters() == []
+    assert failures() == []
 
 
 def test_order_completes_after_every_connection_to_rabbitmq_was_lost(
-    stack, api, worker, broker, workflow, order_id, database_url
+    stack, api, worker, broker, workflow, order_id, database_url, failures
 ):
     """Both programs have used their connections before, so they hold ones that no longer work."""
     earlier = str(uuid.uuid4())
@@ -437,88 +473,328 @@ def test_order_completes_after_every_connection_to_rabbitmq_was_lost(
     wait_until(is_waiting(workflow))
     assert send_webhook(api, result(order_id)).status_code == 202
     wait_until(is_completed(workflow))
-    assert broker.dead_letters() == []
+    assert failures() == []
 
 
-# Orders that stop
+# Orders that are undone
 
 
-def test_declined_payment_stops_the_order(worker, broker, others, workflow, order_id):
+def undone(reason):
+    return ("cancelled", reason, None)
+
+
+def test_declined_payment_cancels_the_order(
+    worker, broker, others, workflow, order_id, database_url, failures
+):
     broker.send("order.created", created(order_id))
     wait_until(is_waiting(workflow))
     event = paid(order_id, succeeded=False)
     broker.send(*event, event[1])
-    wait_until(lambda: workflow() == ("failed", "payment_declined", "compensating"))
-    assert others.calls == ["pay"]
-    assert broker.dead_letters() == []
+    wait_until(lambda: workflow() == undone("payment_declined"))
+    broker.send(*event)
+    time.sleep(0.3)
+    assert set(others.calls) == {"pay", "cancelled"}  # No refund: nothing was paid.
+    assert others.reasons == {order_id: "payment_declined"}
+    assert steps(database_url)["order_cancelled"][0] == "succeeded"
+    assert run_sql(database_url, "SELECT count(finished_at) FROM workflows") == [(1,)]
+    assert failures() == []
 
 
-def test_insufficient_stock_stops_the_order(worker, broker, others, workflow, order_id):
+def refuse_stock(others):
     others.answers["deduct"] = httpx2.Response(409, json={"error": {"code": "INSUFFICIENT_STOCK"}})
+
+
+def test_insufficient_stock_refunds_and_cancels_the_order(
+    worker, broker, others, workflow, order_id, failures
+):
+    refuse_stock(others)
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    event = result(order_id)
+    body = json.dumps(event).encode()
+    broker.send("payment.succeeded", body, body)
+    wait_until(lambda: workflow() == undone("insufficient_stock"))
+    broker.send("payment.succeeded", body)
+    time.sleep(0.3)
+    assert others.refunded == {event["data"]["payment_id"]}
+    assert others.reasons == {order_id: "insufficient_stock"}
+    assert "confirmed" not in others.calls
+    assert others.calls.index("refund") < others.calls.index("cancelled")
+    assert failures() == []
+
+
+@pytest.mark.parametrize("stopped_during", ["refund", "cancelled"])
+def test_worker_stopped_while_undoing_an_order_finishes_after_restart(
+    settings, broker, others, workflow, order_id, failures, stopped_during
+):
+    reached = threading.Event()
+
+    async def hang():
+        reached.set()
+        await asyncio.sleep(60)
+
+    refuse_stock(others)
+    others.before[stopped_during] = hang
+    with Worker(settings, others):
+        broker.send("order.created", created(order_id))
+        wait_until(is_waiting(workflow))
+        broker.send(*paid(order_id))
+        assert reached.wait(15)
+        assert workflow() == ("compensating", "insufficient_stock", None)
+    others.before.clear()
+    with Worker(settings, others):
+        wait_until(lambda: workflow() == undone("insufficient_stock"))
+    assert len(others.refunded) == 1
+    assert failures() == []
+
+
+def test_order_that_cannot_be_undone_keeps_its_reason(
+    worker, broker, others, workflow, order_id, failures
+):
+    """Whoever tries again needs to know that it must be refunded, and why."""
+    refuse_stock(others)
+    others.answers["refund"] = httpx2.Response(500)
     broker.send("order.created", created(order_id))
     wait_until(is_waiting(workflow))
     broker.send(*paid(order_id))
     wait_until(lambda: workflow() == ("failed", "insufficient_stock", "compensating"))
-    assert "confirmed" not in others.calls
-    assert broker.dead_letters() == []
+    assert others.calls.count("refund") == 4
+    assert others.calls.count("deduct") == 1
+    assert "cancelled" not in others.calls
+    assert len(failures()) == 1
 
 
-@pytest.mark.parametrize("failing", ["pay", "deduct", "sync"])
-def test_failed_call_is_recorded_and_its_message_kept(
-    worker, broker, others, workflow, order_id, database_url, failing
+# Calls that fail
+
+
+@pytest.mark.parametrize("failing", ["pay", "paid", "deduct", "confirmed", "sync", "refund"])
+def test_temporary_failure_is_tried_again_until_the_order_finishes(
+    worker, broker, others, workflow, order_id, database_url, failures, failing
 ):
-    others.answers[failing] = httpx2.Response(503, json={"error": {"code": "Private Name"}})
+    async def recover_on_the_third_call():
+        if others.calls.count(failing) == 3:
+            del others.answers[failing]
+
+    if failing == "refund":
+        refuse_stock(others)
+    others.answers[failing] = httpx2.Response(503)
+    others.before[failing] = recover_on_the_third_call
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    end = undone("insufficient_stock") if failing == "refund" else ("completed", None, None)
+    wait_until(lambda: workflow() == end)
+    assert others.calls.count(failing) == 3
+    outcomes = run_sql(
+        database_url,
+        "SELECT outcome, attempt FROM activity_log WHERE step ="
+        " (SELECT step FROM workflow_steps WHERE attempts = 3) ORDER BY id",
+    )
+    assert outcomes == [("retrying", 1), ("retrying", 2), ("succeeded", 3)]
+    left = "SELECT count(*) FROM workflow_steps WHERE last_error IS NOT NULL AND status = 'pending'"
+    assert run_sql(database_url, left) == [(0,)]
+    assert failures() == []
+
+
+@pytest.mark.parametrize(
+    ("status", "attempts"), [(503, 4), (429, 4), (422, 1)], ids=["outage", "busy", "refused"]
+)
+@pytest.mark.parametrize("failing", ["pay", "deduct", "sync"])
+def test_permanent_failure_is_recorded_and_stops_the_order(
+    worker, broker, others, workflow, order_id, database_url, failures, failing, status, attempts
+):
+    others.answers[failing] = httpx2.Response(status, json={"error": {"code": "Private Name"}})
     broker.send("order.created", created(order_id))
     if failing != "pay":
         wait_until(is_waiting(workflow))
         broker.send(*paid(order_id))
     wait_until(lambda: workflow() == ("failed", "step_failed", "in_progress"))
-    [kept] = wait_until(broker.dead_letters)
-    assert json.loads(kept)["data"]["order_id"] == order_id
-    failed = "SELECT last_error FROM workflow_steps WHERE status = 'failed'"
-    [(message,)] = run_sql(database_url, failed)
-    assert "503" in message
-    assert "Private" not in message
-    outcomes = run_sql(database_url, "SELECT count(*) FROM activity_log WHERE outcome = 'failed'")
-    assert outcomes == [(1,)]
+    [(body, queue, error, tried, recorded_order)] = failures()
+    assert json.loads(body)["data"]["order_id"] == recorded_order == order_id
+    names = {"pay": "order-created", "deduct": "payment-events", "sync": "customer-sync"}
+    assert queue == f"integration.{names[failing]}"
+    assert str(status) in error
+    assert "Private" not in error
+    assert tried == others.calls.count(failing) == attempts
+    outcomes = "SELECT outcome FROM activity_log WHERE outcome != 'succeeded' ORDER BY id"
+    assert run_sql(database_url, outcomes) == [("retrying",)] * (attempts - 1) + [("failed",)]
 
 
-def test_result_that_cannot_be_used_is_kept(worker, broker, others, workflow, order_id):
-    """The payment was made, but the call seemed to fail. Its result must not disappear."""
+def test_waiting_retry_does_not_hold_up_other_orders(
+    settings, broker, others, workflow, order_id, failures
+):
+    """Only the first order's payment request fails, and its next attempt is a minute away."""
+    slow = settings.model_copy(update={"retry_delays_seconds": [60.0], "messages_at_once": 1})
+    others.answers["pay"] = httpx2.Response(503)
+    with Worker(slow, others):
+        broker.send("order.created", created(str(uuid.uuid4())))
+        wait_until(lambda: others.calls == ["pay"])
+        del others.answers["pay"]
+        broker.send("order.created", created(order_id))
+        wait_until(is_waiting(workflow))
+
+
+def test_payment_result_settles_a_request_that_seemed_to_fail(
+    worker, broker, others, workflow, order_id, database_url, failures
+):
+    """The payment was made, but every answer to the request was lost."""
+
+    async def send_result_on_the_last_attempt():
+        if others.calls.count("pay") == 4:
+            await asyncio.to_thread(broker.send, *paid(order_id))
+            await asyncio.to_thread(wait_until, is_completed(workflow))
+
+    others.answers["pay"] = httpx2.ReadTimeout("too slow")
+    others.before["pay"] = send_result_on_the_last_attempt
+    broker.send("order.created", created(order_id))
+    wait_until(is_completed(workflow))
+    time.sleep(0.5)
+    assert workflow() == ("completed", None, None)
+    assert steps(database_url)["payment_requested"][0] == "succeeded"
+    assert failures() == []
+
+
+def test_result_for_an_order_that_has_failed_is_kept(
+    worker, broker, others, workflow, order_id, failures
+):
     others.answers["pay"] = httpx2.ReadTimeout("too slow")
     broker.send("order.created", created(order_id))
     wait_until(lambda: workflow() == ("failed", "step_failed", "in_progress"))
     broker.send(*paid(order_id))
-    wait_until(lambda: len(broker.dead_letters()) == 2)
+    wait_until(lambda: len(failures()) == 2)
+    assert workflow() == ("failed", "step_failed", "in_progress")
+
+
+# Messages that cannot be used
 
 
 @pytest.mark.parametrize(
     "body",
-    [b"not json", b'{"event_type": "order.created"}', json.dumps(make_event("order.created", {}))],
+    [
+        b"not json",
+        b"\xff\x00",
+        b"[1]",
+        b'{"event_type": "order.created"}',
+        json.dumps(make_event("order.created", {})).encode(),
+    ],
 )
-def test_unreadable_message_is_kept_and_does_not_block_others(
-    worker, broker, workflow, order_id, body
+def test_unreadable_message_is_recorded_and_does_not_block_others(
+    worker, broker, workflow, order_id, failures, body
 ):
-    body = body.encode() if isinstance(body, str) else body
     broker.send("order.created", body, created(order_id))
     wait_until(is_waiting(workflow))
-    assert wait_until(broker.dead_letters) == [body]
+    [(kept, queue, error, attempts, order)] = wait_until(failures)
+    assert kept == body.decode(errors="replace").replace("\x00", "\ufffd")
+    assert (queue, attempts, order) == ("integration.order-created", 1, None)
+    assert error
 
 
-def test_result_for_an_unknown_order_is_kept(worker, broker, order_id):
+def test_result_for_an_unknown_order_is_recorded(worker, broker, order_id, failures):
     broker.send(*paid(order_id))
-    assert len(wait_until(broker.dead_letters)) == 1
+    [(_, queue, error, _, order)] = wait_until(failures)
+    assert (queue, error, order) == ("integration.payment-events", "The order is not known", None)
 
 
-def test_unexpected_error_keeps_the_message(worker, broker, workflow, order_id, database_url):
+def test_message_left_in_the_dead_letter_queue_is_recorded(worker, broker, order_id, failures):
+    """RabbitMQ, or an earlier version of the Engine, put it there without saying why."""
+    body = created(order_id)
+    broker.send_to_queue(DEAD_LETTER_QUEUE, body)
+    [(kept, queue, error, attempts, _)] = wait_until(failures)
+    assert (kept, queue, attempts) == (body.decode(), "unknown", 1)
+    assert error
+
+
+def test_unexpected_error_is_recorded_once_the_database_works(
+    worker, broker, workflow, order_id, database_url, failures
+):
+    broken = str(uuid.uuid4())
     run_sql(database_url, "ALTER TABLE workflows RENAME TO hidden")
     try:
-        broker.send("order.created", created(str(uuid.uuid4())))
-        assert len(wait_until(broker.dead_letters)) == 1
+        broker.send("order.created", created(broken))
+        time.sleep(0.5)
     finally:
         run_sql(database_url, "ALTER TABLE hidden RENAME TO workflows")
+    [(body, *_)] = wait_until(failures)
+    assert json.loads(body)["data"]["order_id"] == broken
     broker.send("order.created", created(order_id))
     wait_until(is_waiting(workflow))
+
+
+def test_unexpected_error_stops_the_order(
+    worker, broker, others, workflow, order_id, failures, monkeypatch
+):
+    others.answers["deduct"] = RuntimeError("Private Name")
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    wait_until(lambda: workflow() == ("failed", "engine_error", "in_progress"))
+    [(_, _, error, _, _)] = failures()
+    assert "Private" not in error
+
+
+# Webhooks that never arrive
+
+
+def payment(order_id: str, status: str) -> dict:
+    return {
+        "id": str(uuid.uuid4()),
+        "order_id": order_id,
+        "amount_minor": 499800,
+        "currency": "INR",
+        "status": status,
+        "failure_code": "card_declined" if status == "failed" else None,
+    }
+
+
+@pytest.fixture
+def impatient_worker(settings, others, broker):
+    settings = settings.model_copy(update={"reconcile_after_seconds": 0.3})
+    with Worker(settings, others) as worker:
+        yield worker
+
+
+@pytest.mark.parametrize(
+    ("status", "end"),
+    [
+        ("succeeded", ("completed", None, None)),
+        ("failed", undone("payment_declined")),
+        ("refunded", ("failed", "payment_unresolved", "in_progress")),
+        (None, ("failed", "payment_unresolved", "in_progress")),
+    ],
+)
+def test_missing_webhook_is_resolved_by_asking_payment(
+    impatient_worker, broker, others, workflow, order_id, database_url, failures, status, end
+):
+    others.known_payment = payment(order_id, status) if status else None
+    broker.send("order.created", created(order_id))
+    wait_until(lambda: workflow() == end)
+    assert failures() == []
+    message = "SELECT message FROM activity_log WHERE step = 'payment_settled'"
+    [(message,)] = run_sql(database_url, message)
+    assert "webhook" in message
+
+
+def test_undecided_payment_is_asked_about_again(
+    impatient_worker, broker, others, workflow, order_id
+):
+    others.known_payment = payment(order_id, "pending")
+    broker.send("order.created", created(order_id))
+    wait_until(lambda: others.calls.count("find") >= 2)
+    assert workflow() == ("awaiting_payment", None, None)
+    others.answers["find"] = httpx2.Response(503)
+    asked = others.calls.count("find")
+    wait_until(lambda: others.calls.count("find") >= asked + 2)
+    assert workflow() == ("awaiting_payment", None, None)
+    others.known_payment = payment(order_id, "succeeded")
+    del others.answers["find"]
+    wait_until(is_completed(workflow))
+
+
+def test_recent_payments_are_not_asked_about(worker, broker, others, workflow, order_id):
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    time.sleep(0.5)
+    assert "find" not in others.calls
 
 
 # Webhooks

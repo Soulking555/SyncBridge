@@ -227,3 +227,19 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | A payment result for an unknown order goes to the dead-letter queue | It should not happen, so it is kept and not ignored. Payments started by hand in Postman cause it |
 | The worker reports its health by touching a file | It accepts no web requests, and Docker can check the age of a file |
 | The RabbitMQ sender moved from the Order Service to `syncbridge-common`, as the optional extra `rabbitmq` | The Engine needs the same one. It is technical code (ADR-012) |
+
+## ADR-021: Integration Engine, failure handling
+
+**Status:** Accepted, 2026-12-22. Reported to the owner at the end of M7. Replaces the two "until M7" rows of ADR-020.
+
+| Decision | Why |
+|---|---|
+| No answer, 429 and 5xx are temporary; any other refusal is final | Repeating a request that was refused gives the same answer |
+| The worker sends a copy of a failed message to its next queue, and only then acknowledges the original | A restart in between can duplicate the message, but not lose it. Duplicates are harmless (ADR-005) |
+| An order becomes `failed` together with the record of its message, in one transaction | Otherwise a restart in between would leave a failed order that nobody can retry |
+| A message's attempts are counted for the message, not for each step | One counter in a header is enough. An order that needs several steps can use up its attempts sooner |
+| The Engine's own outages do not count as attempts | They say nothing about the message (ADR-020) |
+| Reconciliation sends the result as a normal event instead of acting on it | The result then has the same retries and duplicate checks as one from a webhook |
+| A payment result also completes the payment request step | It proves that the request arrived, even if its answer was lost |
+| Stock is never put back when an order is undone | It is only undone if stock was refused, or before stock was asked for |
+| A payment that does not exist, or was already refunded, makes the workflow `failed` without a failed message | No message caused it. An operator can see it, but M8 needs to decide how it is resolved |
