@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M9, Dashboard. Built and verified; committed on owner request. M10 waits for approval.
+**Current milestone:** M10, Hardening and release. Built and verified; committed on owner request. All ten milestones are built.
 **Last updated:** 2026-12-23
 
 | Status | Meaning |
@@ -175,6 +175,15 @@ Evidence is from 2026-12-23. "Dashboard tests" are `npm test` in `dashboard/`: 2
 | M9-7 | Keyboard use | Completed | Browser: skip link, visible focus, every control reachable with Tab; every field has a label |
 | M9-8 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md`, ADR-023, README, CHANGELOG |
 
-## M10
+## M10: Hardening and release
 
-**Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.
+Evidence is from 2026-12-23.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M10-1 | End-to-end tests through the dashboard | Completed | `tests/integration/test_operator_flow.py`: 5 passed. Order completes within 5 s; failed order retried; all 7 programs non-root; errors show no internals; seed data created once |
+| M10-2 | Performance measured against the targets | Completed | `scripts/measure_performance.py`, two runs: NFR-3 p95 14 and 15 ms (target 300 ms), NFR-4 p95 2.09 and 2.08 s (target 5 s). `docs/PERFORMANCE.md` |
+| M10-3 | Security review against SEC-1 to SEC-15 | Completed | All met; evidence per rule in `docs/SECURITY_REVIEW.md` |
+| M10-4 | Seed data, demo script, screenshots | Completed | `scripts/seed_demo.py` (run twice: 8 added, then 0); `docs/DEMO.md` with 3 screenshots |
+| M10-5 | Fresh clone runs from the README | Completed | Cloned from GitHub into an empty folder (with these M10 changes added); `uv sync`, `create_env.py`, `docker compose up -d --build --wait`: all 11 containers healthy; seed added 8; signed in on the dashboard and an order completed in 1.9 s. Run under its own Compose project name so it could not touch the development data |
+| M10-6 | Final documentation | Completed | README, guide step 11, CHANGELOG, TESTING_STRATEGY |

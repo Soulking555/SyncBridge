@@ -292,7 +292,17 @@ The page refreshes itself every few seconds, so you can watch an order move alon
 3. **Broke it on purpose.** Switched off the Inventory Service just after placing an order. The order failed after its retries and showed up under failed messages. Switched the service on, pressed **Retry**, and the order completed.
 4. **Used only the keyboard** to move around the page.
 
-**What it doesn't do yet:** there is still one operator account. Milestone 10 measures speed, checks security and prepares the demo.
+**What it doesn't do yet:** there is still one operator account.
+
+## Step 11: Final checks (Milestone 10)
+
+The last milestone added no new features. It checked that everything works together, is fast enough and is safe, and made it easy to show.
+
+1. **Tests of the whole system**, run the way an operator uses it, through the dashboard: place an order and see it complete within 5 seconds; break the Inventory Service, then fix it and press Retry; check that no program runs with administrator rights; check that errors never show internal details.
+2. **Speed.** A script sent 300 orders, 10 every second. 95% were answered within 15 ms; the target was 300 ms. An order took about 2 seconds from start to finish; the target was 5. The results are in [PERFORMANCE.md](PERFORMANCE.md).
+3. **Security.** Each of the 15 security rules was checked, with a test or a check on the running system as proof. They are listed in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+4. **Demo.** A script adds three made-up customers and five products. [DEMO.md](DEMO.md) is a 5-minute walk through the dashboard, with screenshots.
+5. **A fresh copy.** The project was downloaded again from GitHub into an empty folder and started by following only the README.
 
 ## Problems we met, and how we solved them
 
@@ -306,12 +316,11 @@ The page refreshes itself every few seconds, so you can watch an order move alon
 | After RabbitMQ restarted, the coordinator used a connection that no longer worked | It now checks the connection first, and opens a new one |
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
 | In a browser set to dark mode, the dashboard's form fields had light grey text on white | Told the browser the page is always light |
+| Breaking a service to test a failure takes about three minutes, because of the waits between tries | Kept the real waits for the demo; the tests use shorter ones |
 
 ## What comes next
 
-| Milestone | In simple terms |
-|---|---|
-| 10. Final polish | Measure speed, check security and prepare a demo |
+All ten planned milestones are built. Ideas for later are listed in [ROADMAP.md](../ROADMAP.md).
 
 ## Try it yourself
 
