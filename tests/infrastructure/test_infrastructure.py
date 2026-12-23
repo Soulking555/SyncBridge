@@ -2,6 +2,7 @@
 
 import json
 
+import httpx2
 import pytest
 
 from conftest import SECRETS
@@ -42,7 +43,18 @@ def test_all_services_are_healthy(stack):
         "payment-service": "healthy",
         "engine-api": "healthy",
         "engine-worker": "healthy",
+        "dashboard": "healthy",
     }
+
+
+def test_dashboard_serves_its_pages_and_passes_api_calls_to_the_engine(stack):
+    page = httpx2.get("http://127.0.0.1:55173/workflows/anything")
+    assert page.status_code == 200
+    assert '<div id="root">' in page.text
+    assert "default-src 'self'" in page.headers["Content-Security-Policy"]
+    api = httpx2.get("http://127.0.0.1:55173/api/v1/auth/me")
+    assert api.status_code == 401
+    assert api.json()["error"]["code"] == "UNAUTHENTICATED"
 
 
 def test_ports_are_only_open_on_this_computer(stack):

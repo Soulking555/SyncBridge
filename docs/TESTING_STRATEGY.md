@@ -1,6 +1,6 @@
 # Testing Strategy
 
-Status: **approved**. M1 to M8 tests exist; each later milestone adds its own.
+Status: **approved**. M1 to M9 tests exist; each later milestone adds its own.
 
 ## Approach
 
@@ -59,7 +59,7 @@ At least 80% line coverage per Python service. Coverage shows what was never run
 
 ## Continuous integration
 
-GitHub Actions runs on each push: lint and format check, unit tests, integration tests, dependency audit and secret scan. Dashboard checks are added in M9. The workflow is `.github/workflows/ci.yml`.
+GitHub Actions runs on each push: lint and format check, unit tests, integration tests, dependency audit and secret scan. A separate job checks the dashboard: types, tests, build and a dependency audit with `npm audit`. The workflow is `.github/workflows/ci.yml`.
 
 ## Definition of verified
 

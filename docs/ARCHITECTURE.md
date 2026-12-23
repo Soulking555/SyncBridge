@@ -158,7 +158,7 @@ Inside each service: `api` (routes, with `schemas`) → `service` (business rule
 | Inventory Service | 8004 | Products, prices, stock, stock history | Deducts stock atomically | Know about payments |
 | Engine API | 8005 | Webhook inbox, operator sessions | Receives webhooks; serves the dashboard | Run workflow steps |
 | Engine Worker | none | Workflow state, activity log, failed messages | Runs steps, retries, compensation and reconciliation | Accept HTTP traffic |
-| Dashboard | 5173 | Nothing | Displays Engine data; places demo orders | Call any service except the Engine |
+| Dashboard | 5173 | Nothing | Displays Engine data; places demo orders. Its web server passes `/api` on to the Engine (ADR-023) | Call any service except the Engine |
 
 **Infrastructure**
 

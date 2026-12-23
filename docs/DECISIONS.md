@@ -263,3 +263,17 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | The worker counts as up while RabbitMQ shows it receiving from `integration.order-created` | The worker answers no requests, and the API runs in another container from its health file |
 | Demo options list customers by ID and name only | The form needs nothing more, so no contact details leave the Customer Service |
 
+## ADR-023: Dashboard
+
+**Status:** Accepted, 2026-12-23. Reported to the owner at the end of M9.
+
+| Decision | Why |
+|---|---|
+| The page and the Engine API share one address: in Docker an nginx container serves the built page and passes `/api` on to the Engine; in development Vite does the same | The session cookie stays on one origin, so no CORS settings are needed and `SameSite=Strict` holds |
+| New container image: `nginxinc/nginx-unprivileged`, which runs without root | Serves static files and passes requests on; no application code |
+| Libraries as ADR-011 chose, at their current versions: React 19, React Router 8, TanStack Query 5, Vite 8, TypeScript 7, Vitest 5 and React Testing Library. No other runtime library | The page needs nothing more. Styles are plain CSS |
+| Every list polls every 5 seconds, an order's page every 2 seconds until it settles | ADR-009. Polling stops when the browser tab is hidden |
+| A 401 from any call shows the sign-in page | The session lasts an hour, and may end while a page is open |
+| The demo form keeps its `Idempotency-Key` until the order is placed or changed | Pressing the button again after an error cannot place the order twice |
+| Strict Content Security Policy: the page may load only its own files | A script injected into the page could not load or send anything elsewhere |
+| Behind the dashboard, failed sign-ins all count for one address, the web server's | Acceptable with one operator. Passing on the browser's address would need the Engine to trust a header |

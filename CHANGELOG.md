@@ -50,6 +50,10 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Retry of a failed message, which resumes its order. Orders that need a person are marked `needs_manual_review`.
   - Demo endpoints that list choices and place an order through the Order Service.
   - New settings `OPERATOR_PASSWORD` and `SESSION_SECRET`; run `uv run python scripts/create_env.py` to add them to `.env`.
+- 2026-12-23: M9 Dashboard at <http://localhost:5173>:
+  - Sign-in, overview, orders with their steps and activity, failed messages with retry, service health and a demo order form.
+  - Loading, empty and error states on every page; usable with the keyboard.
+  - A new `dashboard` container, its tests in CI, and the optional setting `DASHBOARD_HOST_PORT`.
 
 ### Changed
 

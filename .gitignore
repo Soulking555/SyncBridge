@@ -16,6 +16,7 @@ dist/
 
 # Node
 node_modules/
+*.tsbuildinfo
 
 # Local tools
 .idea/

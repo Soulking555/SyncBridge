@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M8 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. A signed-in operator can follow every order and retry what failed through the Engine API. See [TASKS.md](TASKS.md).
+> **Status: M9 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. A signed-in operator can follow every order, retry what failed and place demo orders on the dashboard at <http://localhost:5173>. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 
@@ -43,7 +43,7 @@ Payments are simulated. The system never handles real money or card data. Prices
 
 ## Getting started
 
-You need Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14.
+You need Docker, [uv](https://docs.astral.sh/uv/) and Python 3.14. Node.js 24 is needed only to work on the dashboard outside Docker.
 
 ```powershell
 uv sync
@@ -52,6 +52,8 @@ docker compose up -d --build --wait
 ```
 
 The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8001/docs> (orders), <http://localhost:8003/docs> (payments), <http://localhost:8002/docs> (customers), <http://localhost:8004/docs> (inventory) and <http://localhost:8005/docs> (Integration Engine).
+
+The dashboard is at <http://localhost:5173>. Sign in as `operator` with `OPERATOR_PASSWORD` from `.env`.
 
 PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with local installations. If another port is in use, change it in `.env`.
 
@@ -63,6 +65,8 @@ PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with loca
 | `uv run python -m pytest --cov` | All tests with coverage; containers run in a separate temporary stack |
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
+| `npm ci`, then `npm test` in `dashboard/` | Dashboard tests |
+| `npm run dev` in `dashboard/` | Dashboard with live reload at <http://localhost:5173>, using the Engine on port 8005. Stop the `dashboard` container first, which uses the same port |
 
 To try the API in Postman, import `postman/syncbridge.postman_collection.json` and copy the two API keys and the operator password it names from `.env`.
 

@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M8, Monitoring API. Built and verified; committed on owner request. M9 waits for approval.
+**Current milestone:** M9, Dashboard. Built and verified; committed on owner request. M10 waits for approval.
 **Last updated:** 2026-12-23
 
 | Status | Meaning |
@@ -160,6 +160,21 @@ Evidence is from 2026-12-23. "Full run" is `uv run python -m pytest --cov`: 549 
 | M8-7 | Postman requests for operators | Completed | Run with Newman: 88 requests, 131 checks, 0 failures |
 | M8-8 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md`, `docs/API_DOCUMENTATION.md`, ADR-022, README, CHANGELOG |
 
-## M9 and M10
+## M9: Dashboard
 
-All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.
+Evidence is from 2026-12-23. "Dashboard tests" are `npm test` in `dashboard/`: 27 passed. "Browser" means the dashboard container at <http://localhost:5173>, against the running services.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M9-1 | Project, container and CI job | Completed | `npm run build` and `npm audit` pass; the container is healthy; full run (`uv run python -m pytest --cov`): 550 passed, 96% coverage, including the dashboard in the test stack |
+| M9-2 | Sign-in, sign-out, expired session | Completed | Dashboard tests; browser |
+| M9-3 | Overview and service health | Completed | Dashboard tests, including loading and error states; browser shows all seven parts up |
+| M9-4 | Orders list and detail | Completed | Dashboard tests: empty list, filters, pages, manual review; browser |
+| M9-5 | Failed messages and retry | Completed | Browser: Inventory stopped just after an order, which failed after its retries; started again, Retry pressed, order completed |
+| M9-6 | Demo order form | Completed | Dashboard tests: the key stays the same when sent again. Browser: an order placed and followed to completion |
+| M9-7 | Keyboard use | Completed | Browser: skip link, visible focus, every control reachable with Tab; every field has a label |
+| M9-8 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md`, ADR-023, README, CHANGELOG |
+
+## M10
+
+**Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

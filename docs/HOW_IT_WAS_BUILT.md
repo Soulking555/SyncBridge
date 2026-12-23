@@ -270,6 +270,30 @@ The pass is a signed note the browser keeps but the page's code can't read, so a
 
 **What it doesn't do yet:** there is no web page; that is Milestone 9. There is one operator account.
 
+## Step 10: A web page for it all (Milestone 9)
+
+Milestone 8 gave the operator requests, but only Postman could send them. Milestone 9 adds the **dashboard**, a web page at <http://localhost:5173>, built with React.
+
+| Page | What it shows |
+|---|---|
+| Sign in | Username and password |
+| Overview | How many orders finished, failed or wait for a person, and how long they take |
+| Orders | Every order, newest first. Click one to see each step and each try |
+| Failed messages | What failed and why, with a **Retry** button |
+| Services | Which parts are working |
+| Demo order | A form that places an order and follows it until it is done |
+
+The page refreshes itself every few seconds, so you can watch an order move along.
+
+**How we checked it:**
+
+1. **Wrote the tests first**: 27 of them, for every page, including what it shows while loading, when a list is empty, and when something goes wrong.
+2. **Used it in a real browser.** Placed an order from the form and watched it complete.
+3. **Broke it on purpose.** Switched off the Inventory Service just after placing an order. The order failed after its retries and showed up under failed messages. Switched the service on, pressed **Retry**, and the order completed.
+4. **Used only the keyboard** to move around the page.
+
+**What it doesn't do yet:** there is still one operator account. Milestone 10 measures speed, checks security and prepares the demo.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -281,12 +305,12 @@ The pass is a signed note the browser keeps but the page's code can't read, so a
 | MongoDB very occasionally failed the first time it started, because two copies of it wanted the same door | Gave each copy its own door number |
 | After RabbitMQ restarted, the coordinator used a connection that no longer worked | It now checks the connection first, and opens a new one |
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
+| In a browser set to dark mode, the dashboard's form fields had light grey text on white | Told the browser the page is always light |
 
 ## What comes next
 
 | Milestone | In simple terms |
 |---|---|
-| 9. Dashboard | Show it all on a web page |
 | 10. Final polish | Measure speed, check security and prepare a demo |
 
 ## Try it yourself
@@ -305,7 +329,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To watch orders being cancelled, run "Integration Engine: orders that fail" after it. To try the operator's requests, run "Integration Engine: operators". To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To watch orders being cancelled, run "Integration Engine: orders that fail" after it. To try the operator's requests, run "Integration Engine: operators". Or open the dashboard at <http://localhost:5173> and sign in as `operator` with the password `OPERATOR_PASSWORD` from your `.env` file. To stop it all and keep your data:
 
 ```powershell
 docker compose stop
