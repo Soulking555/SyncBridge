@@ -17,6 +17,7 @@ from integration_engine.models import (
     ServiceCallFailed,
     TemporaryFailure,
 )
+from integration_engine.sessions import Sessions, is_correct_password
 from integration_engine.settings import ApiSettings, WorkerSettings
 from pydantic import SecretStr
 from syncbridge_common.rabbitmq import PublishError
@@ -24,6 +25,18 @@ from syncbridge_common.settings import ConfigurationError, load_settings
 from syncbridge_common.webhooks import SIGNATURE_HEADER, sign
 
 SECRET = "w" * 32
+PASSWORD = "p" * 32
+OPERATOR_SETTINGS = {
+    "operator_password": SecretStr(PASSWORD),
+    "session_secret": SecretStr("s" * 32),
+    "service_api_key": SecretStr("e" * 32),
+    "order_service_url": "http://127.0.0.1:1",
+    "customer_service_url": "http://127.0.0.1:1",
+    "payment_service_url": "http://127.0.0.1:1",
+    "inventory_service_url": "http://127.0.0.1:1",
+    "redis_url": SecretStr("redis://:secret@127.0.0.1:1/0"),
+    "secure_cookies": False,
+}
 ID = str(uuid.uuid4())
 WEBHOOK = {
     "event_id": ID,
@@ -49,6 +62,7 @@ def client() -> TestClient:
         rabbitmq_url=SecretStr("amqp://user:secret@127.0.0.1:1/"),
         connect_timeout_seconds=0.5,
         webhook_secret=SecretStr(SECRET),
+        **OPERATOR_SETTINGS,
     )
     return TestClient(build_app(settings))
 
@@ -233,3 +247,117 @@ def test_message_is_kept_somewhere_before_it_is_acknowledged(problem, attempt, a
     asyncio.run(consumer._on_message("integration.order-created", message))
     stored = len(answers) == 1 or can_store
     assert message.answers == (answers if stored else ["back to the queue"])
+
+
+# Operators
+
+
+OPERATOR_ENDPOINTS = [
+    ("POST", "/api/v1/auth/logout"),
+    ("GET", "/api/v1/auth/me"),
+    ("GET", "/api/v1/monitoring/summary"),
+    ("GET", "/api/v1/monitoring/services"),
+    ("GET", "/api/v1/workflows"),
+    ("GET", f"/api/v1/workflows/{ID}"),
+    ("GET", "/api/v1/failed-messages"),
+    ("POST", f"/api/v1/failed-messages/{ID}/retry"),
+    ("GET", "/api/v1/demo/options"),
+    ("POST", "/api/v1/demo/orders"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), OPERATOR_ENDPOINTS)
+@pytest.mark.parametrize(
+    "token",
+    [
+        None,
+        "nonsense",
+        Sessions("x" * 32, 60).create("operator"),
+        Sessions("s" * 32, -1).create("operator"),
+    ],
+    ids=["none", "unreadable", "wrong secret", "expired"],
+)
+def test_operator_endpoint_needs_a_valid_session(client, method, path, token):
+    if token:
+        client.cookies.set("syncbridge_session", token)
+    # A service's API key is no substitute for a session.
+    response = client.request(method, path, headers={"X-API-Key": "c" * 32})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+def test_unsigned_session_is_refused():
+    """A token that names no algorithm must not be accepted."""
+    import base64
+
+    def part(data):
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b"=").decode()
+
+    unsigned = f"{part({'alg': 'none', 'typ': 'JWT'})}.{part({'sub': 'operator'})}."
+    assert Sessions("s" * 32, 60).read(unsigned) is None
+
+
+def login(client, password=PASSWORD, username="operator"):
+    return client.post("/api/v1/auth/login", json={"username": username, "password": password})
+
+
+def test_operator_signs_in_with_a_protected_cookie(client):
+    response = login(client)
+    assert response.status_code == 200
+    assert response.json()["username"] == "operator"
+    cookie = response.headers["set-cookie"].lower()
+    for part in ("syncbridge_session=", "httponly", "samesite=strict", "path=/", "max-age=3600"):
+        assert part in cookie
+    assert "secure" not in cookie
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["username"] == "operator"
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_cookie_is_secure_unless_switched_off():
+    without = {key: value for key, value in OPERATOR_SETTINGS.items() if key != "secure_cookies"}
+    settings = ApiSettings(
+        api_keys={"external-client": SecretStr("c" * 32)},
+        database_url=SecretStr("postgresql+asyncpg://user:secret@127.0.0.1:1/integration_db"),
+        rabbitmq_url=SecretStr("amqp://user:secret@127.0.0.1:1/"),
+        webhook_secret=SecretStr(SECRET),
+        **without,
+    )
+    assert settings.secure_cookies
+    response = login(TestClient(build_app(settings), base_url="https://testserver"))
+    assert "secure" in response.headers["set-cookie"].lower()
+
+
+@pytest.mark.parametrize(
+    ("username", "password"),
+    [("operator", "wrong"), ("someone", PASSWORD), ("Operator", PASSWORD), ("operator", "")],
+)
+def test_wrong_credentials_are_refused_without_saying_which(client, username, password):
+    response = login(client, password, username)
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert "set-cookie" not in response.headers
+
+
+def test_sign_in_still_works_without_redis(client):
+    """Redis is unreachable here, so failures cannot be counted."""
+    for _ in range(8):
+        assert login(client, "wrong").status_code == 401
+    assert login(client).status_code == 200
+
+
+def test_password_is_compared_as_a_salted_hash():
+    import hashlib
+
+    salt = b"0" * 16
+    stored = hashlib.scrypt(PASSWORD.encode(), salt=salt, n=2**14, r=8, p=1)
+    assert is_correct_password(PASSWORD, salt, stored)
+    assert not is_correct_password(PASSWORD + "x", salt, stored)
+
+
+def test_weak_operator_password_stops_startup(monkeypatch):
+    monkeypatch.setenv("OPERATOR_PASSWORD", "short")
+    with pytest.raises(ConfigurationError, match="OPERATOR_PASSWORD"):
+        load_settings(ApiSettings)

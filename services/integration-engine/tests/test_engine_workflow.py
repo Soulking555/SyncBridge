@@ -37,6 +37,7 @@ from conftest import create_vhost, run_compose
 pytestmark = pytest.mark.infrastructure
 
 SECRET = "w" * 32
+PASSWORD = "p" * 32
 CUSTOMER = str(uuid.uuid4())
 RETRY_DELAYS = [0.1, 0.1, 0.1]
 STEPS = [
@@ -93,6 +94,8 @@ class OtherServices:
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path.removeprefix("/api/v1/").split("/")
         body = json.loads(request.content) if request.content else {}
+        if answer := self.answer_operator_api(request, path, body):
+            return answer
         name = {"payments": "pay", "stock-deductions": "deduct", "customers": "sync"}.get(path[0])
         name = name or body.get("status", "read")
         if path[-1] == "refund":
@@ -128,6 +131,39 @@ class OtherServices:
         if name == "cancelled":
             self.reasons[order_id] = body["reason"]
         return httpx2.Response(200, json=self.order(order_id))
+
+    def answer_operator_api(self, request, path, body):
+        """The calls that only the operator API makes."""
+        if request.url.path == "/health/ready":
+            name = f"health:{request.url.host}"
+        elif request.method == "GET" and path == ["customers"]:
+            name = "list-customers"
+        elif request.method == "GET" and path == ["products"]:
+            name = "list-products"
+        elif request.method == "POST" and path == ["orders"]:
+            name = "place"
+        else:
+            return None
+        self.calls.append(name)
+        self.requests.append(request)
+        if answer := self.answers.get(name):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        if name == "list-customers":
+            customer = {"id": CUSTOMER, "name": "Ada", "email": "ada@example.com", "phone": None}
+            return httpx2.Response(200, json={"items": [customer], "next_cursor": None})
+        if name == "list-products":
+            keyboard = {"sku": "KB-001", "name": "Keyboard", "unit_price_minor": 249900}
+            old = {"sku": "OLD-1", "name": "Old", "unit_price_minor": 100}
+            products = [
+                keyboard | {"currency": "INR", "is_active": True, "on_hand": 5},
+                old | {"currency": "INR", "is_active": False, "on_hand": 0},
+            ]
+            return httpx2.Response(200, json={"items": products, "next_cursor": None})
+        if name == "place":
+            return httpx2.Response(201, json={"id": str(uuid.uuid4()), "status": "pending"} | body)
+        return httpx2.Response(200, json={"status": "ok"})
 
     def order(self, order_id):
         return {
@@ -168,6 +204,12 @@ def database_url(created_database):
         "TRUNCATE workflows, workflow_steps, activity_log, webhook_events, failed_messages",
     )
     return created_database
+
+
+@pytest.fixture
+def redis_url(stack) -> str:
+    run_compose(stack, "exec", "-T", "redis", "redis-cli", "FLUSHALL")
+    return f"redis://:{stack['REDIS_PASSWORD']}@127.0.0.1:56379/0"
 
 
 @pytest.fixture(scope="module")
@@ -269,14 +311,23 @@ def worker(settings, others, broker):
 
 
 @pytest.fixture
-def api(database_url, vhost_url, broker):
+def api(database_url, vhost_url, broker, others, redis_url):
     settings = ApiSettings(
         api_keys={"external-client": SecretStr("c" * 32)},
         database_url=SecretStr(database_url),
         rabbitmq_url=SecretStr(vhost_url),
         webhook_secret=SecretStr(SECRET),
+        operator_password=SecretStr(PASSWORD),
+        session_secret=SecretStr("s" * 32),
+        service_api_key=SecretStr("e" * 32),
+        order_service_url="http://orders",
+        customer_service_url="http://customers",
+        payment_service_url="http://payments",
+        inventory_service_url="http://inventory",
+        redis_url=SecretStr(redis_url),
     )
-    with TestClient(build_app(settings)) as client:
+    transport = httpx2.MockTransport(others)
+    with TestClient(build_app(settings, transport), base_url="https://testserver") as client:
         yield client
 
 
@@ -860,3 +911,235 @@ def test_migrations_build_exactly_the_tables_the_code_uses(database_url):
     tables = "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
     assert run_sql(database_url, tables) == [("alembic_version",)]
     upgrade("integration_engine", database_url)
+
+
+# Operators
+
+
+@pytest.fixture
+def operator(api):
+    body = {"username": "operator", "password": PASSWORD}
+    assert api.post("/api/v1/auth/login", json=body).status_code == 200
+    return api
+
+
+def test_repeated_failed_sign_ins_are_refused_for_a_while(api):
+    def login(password):
+        return api.post("/api/v1/auth/login", json={"username": "operator", "password": password})
+
+    assert [login("wrong").status_code for _ in range(5)] == [401] * 5
+    refused = login(PASSWORD)
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "TOO_MANY_ATTEMPTS"
+    assert int(refused.headers["Retry-After"]) > 0
+
+
+def failed_messages(operator, **filters):
+    response = operator.get("/api/v1/failed-messages", params=filters)
+    assert response.status_code == 200
+    return response.json()["items"]
+
+
+def find_workflow(operator, order_id):
+    items = operator.get("/api/v1/workflows", params={"order_id": order_id}).json()["items"]
+    return items[0] if items else None
+
+
+def test_failed_order_is_repaired_and_completed_through_the_api(
+    operator, worker, broker, others, workflow, order_id
+):
+    others.answers["pay"] = httpx2.Response(503)
+    broker.send("order.created", created(order_id))
+    wait_until(lambda: workflow() == ("failed", "step_failed", "in_progress"))
+
+    [failure] = failed_messages(operator, status="open")
+    assert (failure["event_type"], failure["order_id"]) == ("order.created", order_id)
+    assert (failure["can_retry"], failure["attempts"]) == (True, 4)
+    assert "payment_token" not in json.dumps(failure)
+    item = find_workflow(operator, order_id)
+    assert (item["status"], item["needs_manual_review"]) == ("failed", False)
+
+    del others.answers["pay"]
+    retried = operator.post(f"/api/v1/failed-messages/{failure['id']}/retry")
+    assert retried.status_code == 200
+    assert (retried.json()["status"], retried.json()["retried_by"]) == ("retried", "operator")
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    wait_until(is_completed(workflow))
+
+    again = operator.post(f"/api/v1/failed-messages/{failure['id']}/retry")
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "ALREADY_RETRIED"
+    assert failed_messages(operator, status="open") == []
+    detail = operator.get(f"/api/v1/workflows/{item['id']}").json()
+    assert detail["status"] == "completed"
+    assert detail["steps"][0]["step"] == "payment_requested"
+    assert {"retrying", "failed", "succeeded"} <= {entry["outcome"] for entry in detail["activity"]}
+    assert detail["failed_messages"][0]["status"] == "retried"
+
+
+def test_order_that_failed_while_being_undone_is_undone_after_retry(
+    operator, worker, broker, others, workflow, order_id
+):
+    refuse_stock(others)
+    others.answers["refund"] = httpx2.Response(422)
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    wait_until(lambda: workflow() == ("failed", "insufficient_stock", "compensating"))
+    del others.answers["refund"]
+    [failure] = failed_messages(operator)
+    assert operator.post(f"/api/v1/failed-messages/{failure['id']}/retry").status_code == 200
+    wait_until(lambda: workflow() == undone("insufficient_stock"))
+    assert len(others.refunded) == 1
+
+
+def test_payment_that_cannot_be_resolved_needs_manual_review(
+    operator, impatient_worker, broker, others, workflow, order_id
+):
+    others.known_payment = None
+    broker.send("order.created", created(order_id))
+    wait_until(lambda: workflow() == ("failed", "payment_unresolved", "in_progress"))
+    assert find_workflow(operator, order_id)["needs_manual_review"] is True
+    assert failed_messages(operator) == []
+    assert operator.get("/api/v1/monitoring/summary").json()["needs_manual_review"] == 1
+
+
+def test_message_that_cannot_be_read_cannot_be_retried(operator, worker, broker):
+    broker.send_to_queue(DEAD_LETTER_QUEUE, b"not json")
+    [failure] = wait_until(lambda: failed_messages(operator))
+    assert (failure["can_retry"], failure["event_type"]) == (False, None)
+    refused = operator.post(f"/api/v1/failed-messages/{failure['id']}/retry")
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "CANNOT_RETRY")
+    missing = operator.post(f"/api/v1/failed-messages/{uuid.uuid4()}/retry")
+    assert missing.status_code == 404
+
+
+def test_message_from_an_unknown_queue_returns_to_the_queue_of_its_event(
+    operator, worker, broker, workflow, order_id
+):
+    """Messages set aside before M7 have no queue recorded, but their event tells it."""
+    broker.send_to_queue(DEAD_LETTER_QUEUE, created(order_id))
+    [failure] = wait_until(lambda: failed_messages(operator))
+    assert (failure["can_retry"], failure["source_queue"]) == (True, "unknown")
+    assert operator.post(f"/api/v1/failed-messages/{failure['id']}/retry").status_code == 200
+    wait_until(is_waiting(workflow))
+
+
+def test_retry_is_refused_while_rabbitmq_cannot_take_it(operator, worker, broker, order_id):
+    broker.send_to_queue(DEAD_LETTER_QUEUE, created(order_id))
+    [failure] = wait_until(lambda: failed_messages(operator))
+
+    async def fail(*_, **__):
+        raise PublishError("down")
+
+    operator.app.state.operations.publisher.send_to_queue = fail
+    refused = operator.post(f"/api/v1/failed-messages/{failure['id']}/retry")
+    assert refused.status_code == 503
+    assert failed_messages(operator, status="open")[0]["id"] == failure["id"]
+
+
+def test_workflows_are_listed_newest_first_in_pages(operator, worker, broker):
+    orders = [str(uuid.uuid4()) for _ in range(3)]
+    for placed in orders:
+        broker.send("order.created", created(placed))
+        wait_until(lambda placed=placed: find_workflow(operator, placed))
+    wait_until(
+        lambda: (
+            len(
+                operator.get("/api/v1/workflows", params={"status": "awaiting_payment"}).json()[
+                    "items"
+                ]
+            )
+            == 3
+        )
+    )
+    first = operator.get("/api/v1/workflows", params={"limit": 2}).json()
+    second = operator.get(
+        "/api/v1/workflows", params={"limit": 2, "cursor": first["next_cursor"]}
+    ).json()
+    listed = [item["order_id"] for item in first["items"] + second["items"]]
+    assert listed == orders[::-1]
+    assert second["next_cursor"] is None
+    assert operator.get("/api/v1/workflows", params={"status": "completed"}).json()["items"] == []
+    assert operator.get("/api/v1/workflows", params={"status": "nonsense"}).status_code == 422
+    assert operator.get("/api/v1/workflows", params={"cursor": "x"}).status_code == 422
+    assert operator.get(f"/api/v1/workflows/{uuid.uuid4()}").status_code == 404
+
+
+WAITING = "awaiting_payment"
+
+
+def test_summary_counts_recent_orders(operator, worker, broker, workflow, order_id):
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    wait_until(is_completed(workflow))
+    declined = str(uuid.uuid4())
+    broker.send("order.created", created(declined))
+    wait_until(lambda: (find_workflow(operator, declined) or {}).get("status") == WAITING)
+    broker.send(*paid(declined, succeeded=False))
+    wait_until(lambda: find_workflow(operator, declined)["status"] == "cancelled")
+
+    summary = operator.get("/api/v1/monitoring/summary", params={"window": "1h"}).json()
+    assert (summary["window"], summary["total"]) == ("1h", 2)
+    assert summary["by_status"]["completed"] == summary["by_status"]["cancelled"] == 1
+    assert summary["by_status"]["failed"] == 0
+    assert summary["success_rate"] == 0.5
+    assert summary["average_duration_ms"] >= 0
+    assert summary["open_failed_messages"] == 0
+    assert operator.get("/api/v1/monitoring/summary", params={"window": "2y"}).status_code == 422
+
+
+def test_service_health_is_reported(operator, worker, others):
+    others.answers["health:inventory"] = httpx2.Response(503, json={"status": "unavailable"})
+    services = operator.get("/api/v1/monitoring/services").json()["services"]
+    assert {service["name"]: service["status"] for service in services} == {
+        "order-service": "up",
+        "customer-service": "up",
+        "payment-service": "up",
+        "inventory-service": "down",
+        "engine-worker": "up",
+        "postgresql": "up",
+        "rabbitmq": "up",
+    }
+
+
+def test_worker_that_is_not_running_is_reported_down(operator, broker):
+    services = operator.get("/api/v1/monitoring/services").json()["services"]
+    assert {service["name"]: service["status"] for service in services}["engine-worker"] == "down"
+
+
+def test_demo_lists_choices_without_contact_details(operator, others):
+    response = operator.get("/api/v1/demo/options")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["customers"] == [{"id": CUSTOMER, "name": "Ada"}]
+    assert [product["sku"] for product in body["products"]] == ["KB-001"]
+    assert "tok_success" in [token["token"] for token in body["payment_tokens"]]
+    assert {request.headers["X-API-Key"] for request in others.requests} == {"e" * 32}
+
+
+def test_demo_order_is_forwarded_with_its_key(operator, others):
+    order = {
+        "customer_id": CUSTOMER,
+        "items": [{"sku": "KB-001", "quantity": 1}],
+        "payment_token": "tok_success",
+    }
+    assert operator.post("/api/v1/demo/orders", json=order).status_code == 400
+    placed = operator.post("/api/v1/demo/orders", json=order, headers={"Idempotency-Key": "k-1"})
+    assert placed.status_code == 201
+    [request] = [r for r in others.requests if r.url.path == "/api/v1/orders"]
+    assert request.headers["Idempotency-Key"] == "k-1"
+    assert json.loads(request.content) == order
+    others.answers["place"] = httpx2.Response(
+        422, json={"error": {"code": "PRODUCT_UNAVAILABLE", "message": "No.", "details": []}}
+    )
+    refused = operator.post("/api/v1/demo/orders", json=order, headers={"Idempotency-Key": "k-2"})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (422, "PRODUCT_UNAVAILABLE")
+    others.answers["place"] = httpx2.ConnectError("down")
+    down = operator.post("/api/v1/demo/orders", json=order, headers={"Idempotency-Key": "k-3"})
+    assert down.status_code == 503
+    card = order | {"card_number": "4111111111111111"}
+    headers = {"Idempotency-Key": "k-4"}
+    assert operator.post("/api/v1/demo/orders", json=card, headers=headers).status_code == 422

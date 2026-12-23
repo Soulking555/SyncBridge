@@ -11,6 +11,7 @@ from integration_engine.models import (
     InsufficientStock,
     NewPayment,
     OrderDetails,
+    OrderRefused,
     PaymentState,
     ServiceCallFailed,
     TemporaryFailure,
@@ -57,11 +58,39 @@ def read_code(response: httpx2.Response) -> str:
     return code if isinstance(code, str) and re.fullmatch(r"[A-Z_]{1,64}", code) else ""
 
 
+class CustomerChoice(BaseModel):
+    id: str
+    name: str
+
+
+class ProductChoice(BaseModel):
+    sku: str
+    name: str
+    unit_price_minor: int
+    currency: str
+    is_active: bool
+    on_hand: int
+
+
+class CustomerList(BaseModel):
+    items: list[CustomerChoice]
+
+
+class ProductList(BaseModel):
+    items: list[ProductChoice]
+
+
 class ServiceClients:
     def __init__(
         self, http: httpx2.AsyncClient, order: str, customer: str, payment: str, inventory: str
     ) -> None:
         self.http = http
+        self.health_urls = {
+            "order-service": f"{order}/health/ready",
+            "customer-service": f"{customer}/health/ready",
+            "payment-service": f"{payment}/health/ready",
+            "inventory-service": f"{inventory}/health/ready",
+        }
         self.order_url = f"{order}/api/v1"
         self.customer_url = f"{customer}/api/v1"
         self.payment_url = f"{payment}/api/v1"
@@ -119,6 +148,41 @@ class ServiceClients:
         url = f"{self.customer_url}/customers/{customer_id}/orders/{order_id}"
         body = {"total_minor": total_minor, "currency": currency, "confirmed_at": confirmed_at}
         await self._send("PUT", url, body)
+
+    async def is_ready(self, service: str) -> bool:
+        try:
+            response = await self.http.get(self.health_urls[service])
+        except httpx2.HTTPError:
+            return False
+        return response.status_code == 200
+
+    async def list_customers(self, limit: int) -> list[CustomerChoice]:
+        url = f"{self.customer_url}/customers?limit={limit}"
+        return (await self._call(CustomerList, "GET", url)).items
+
+    async def list_products(self, limit: int) -> list[ProductChoice]:
+        url = f"{self.inventory_url}/products?limit={limit}"
+        return (await self._call(ProductList, "GET", url)).items
+
+    async def place_order(self, order: dict[str, Any], key: str) -> dict[str, Any]:
+        """Return the Order Service's answer. A refusal raises OrderRefused with its error."""
+        headers = {CORRELATION_ID_HEADER: get_correlation_id() or "", "Idempotency-Key": key}
+        try:
+            response = await self.http.post(f"{self.order_url}/orders", json=order, headers=headers)
+        except httpx2.HTTPError as error:
+            raise TemporaryFailure(f"No answer: {type(error).__name__}") from None
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.is_success and isinstance(body, dict):
+            return body
+        if response.is_server_error or not read_code(response):
+            raise TemporaryFailure(f"Answered {response.status_code}")
+        error = body["error"]
+        raise OrderRefused(
+            response.status_code, error["code"], str(error.get("message", "")), error.get("details")
+        )
 
     @staticmethod
     def _to_details(order: OrderReply) -> OrderDetails:

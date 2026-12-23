@@ -93,3 +93,14 @@ class TemporaryFailure(ServiceCallFailed):
 
 class CannotProcess(EngineError):
     """The message cannot be used now. It must be kept for later."""
+
+
+class OrderRefused(Exception):
+    """The Order Service refused a demo order. Its own error is passed on."""
+
+    def __init__(
+        self, status_code: int, code: str, message: str, details: list | None = None
+    ) -> None:
+        super().__init__(code)
+        self.status_code, self.code, self.message = status_code, code, message
+        self.details = details if isinstance(details, list) else []

@@ -44,6 +44,12 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Messages that keep failing are recorded in the new `failed_messages` table, and their order is marked `failed`.
   - Payment results whose webhook never arrived are found by asking the Payment Service.
   - Optional settings for these delays, and Postman requests for orders that fail.
+- 2026-12-23: M8 Monitoring API, in the Integration Engine:
+  - Operator sign-in with a 60-minute cookie, and a limit on failed attempts.
+  - Lists of workflows and failed messages, each workflow's steps and activity, a summary, and the health of every part.
+  - Retry of a failed message, which resumes its order. Orders that need a person are marked `needs_manual_review`.
+  - Demo endpoints that list choices and place an order through the Order Service.
+  - New settings `OPERATOR_PASSWORD` and `SESSION_SECRET`; run `uv run python scripts/create_env.py` to add them to `.env`.
 
 ### Changed
 

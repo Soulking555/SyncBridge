@@ -1,6 +1,6 @@
 """Configuration of the Engine's two programs."""
 
-from pydantic import NonNegativeFloat, PositiveFloat, SecretStr
+from pydantic import NonNegativeFloat, PositiveFloat, PositiveInt, SecretStr
 from syncbridge_common.settings import ProcessSettings, ServiceSettings, StrongSecret
 
 
@@ -14,6 +14,25 @@ class ApiSettings(ServiceSettings):
     """Shared with the Payment Service, which uses it to sign."""
     host: str = "127.0.0.1"
     port: int = 8005
+    # Operators
+    operator_username: str = "operator"
+    operator_password: StrongSecret
+    session_secret: StrongSecret
+    """Signs the session cookies. Changing it signs every operator out."""
+    session_minutes: PositiveInt = 60
+    secure_cookies: bool = True
+    """Send the cookie over HTTPS only. Switched off for local development over HTTP."""
+    redis_url: SecretStr
+    """Counts failed sign-ins. Sign-in still works when Redis is unavailable."""
+    sign_in_attempts: PositiveInt = 5
+    sign_in_block_seconds: PositiveInt = 900
+    # The other services, for health checks and demo orders
+    service_api_key: StrongSecret
+    order_service_url: str
+    customer_service_url: str
+    payment_service_url: str
+    inventory_service_url: str
+    call_timeout_seconds: float = 5
 
 
 class WorkerSettings(ProcessSettings):

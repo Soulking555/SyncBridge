@@ -321,7 +321,7 @@ stateDiagram-v2
 | SEC-2 | Every service call requires an API key, except health checks, signed webhooks and operator sessions. Each caller has its own key, compared in constant time |
 | SEC-3 | Sensitive operations (payment, refund, stock deduction, order status) accept only the Engine's key |
 | SEC-4 | Webhooks are signed with HMAC-SHA256 over timestamp and raw body. Signatures older than 5 minutes are rejected |
-| SEC-5 | Operators sign in for a short-lived JWT in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` outside local development). Passwords are stored as salted scrypt hashes |
+| SEC-5 | Operators sign in for a short-lived JWT in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` outside local development). The password is kept only as a salted scrypt hash (ADR-022) |
 | SEC-6 | Service API keys never reach the browser |
 | SEC-7 | All input is validated by Pydantic; unknown fields are rejected and sizes are limited |
 | SEC-8 | Prices and totals are calculated on the server, never accepted from the client |

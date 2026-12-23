@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: M7 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. See [TASKS.md](TASKS.md).
+> **Status: M8 of 10 built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. A signed-in operator can follow every order and retry what failed through the Engine API. See [TASKS.md](TASKS.md).
 
 ## What it is designed to demonstrate
 
@@ -64,7 +64,7 @@ PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with loca
 | `uv run ruff check .` | Lint |
 | `uv run ruff format .` | Format |
 
-To try the API in Postman, import `postman/syncbridge.postman_collection.json` and copy the two API keys it names from `.env`.
+To try the API in Postman, import `postman/syncbridge.postman_collection.json` and copy the two API keys and the operator password it names from `.env`.
 
 Passwords are applied when a database is first created. Changing one in `.env` later does not change it in an existing database.
 

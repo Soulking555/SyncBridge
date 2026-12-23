@@ -213,6 +213,17 @@ services:
       RABBITMQ_URL: amqp://syncbridge:${RABBITMQ_PASSWORD}@rabbitmq:5672/
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       API_KEYS: *api-keys
+      OPERATOR_USERNAME: ${OPERATOR_USERNAME:-operator}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?Set OPERATOR_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # Local development uses plain HTTP. Set it to true wherever HTTPS is used.
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      SERVICE_API_KEY: ${INTEGRATION_ENGINE_API_KEY}
+      ORDER_SERVICE_URL: http://order-service:8001
+      CUSTOMER_SERVICE_URL: http://customer-service:8002
+      PAYMENT_SERVICE_URL: http://payment-service:8003
+      INVENTORY_SERVICE_URL: http://inventory-service:8004
     ports:
       - "127.0.0.1:${ENGINE_API_HOST_PORT:-8005}:8005"
     depends_on:

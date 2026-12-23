@@ -240,7 +240,35 @@ While one order waits for its next try, the others carry on. The waiting happens
 4. **Used a test payment that never calls back.** The coordinator asked the bank and finished the order.
 5. **Stopped the worker in the middle of a refund and of a cancellation.** It finished both after a restart.
 
-**What it doesn't do yet:** a person can't press "try again" on a failed message, and can't see the list without opening the database. That comes in Milestone 8. Orders that failed before Milestone 7 stay as they are.
+**What it didn't do yet:** a person couldn't press "try again" on a failed message. Milestone 8 added that.
+
+## Step 9: A control room for people (Milestone 8)
+
+Until now, the only way to see a failed order was to look inside the database. Milestone 8 gives a person, the **operator**, a set of requests to see and repair everything. The web page in Milestone 9 will use them.
+
+| What the operator can do | What it shows |
+|---|---|
+| Sign in | A password, then a pass that lasts an hour. Five wrong passwords lock the door for 15 minutes |
+| See the summary | How many orders finished, how many failed, and how long they take |
+| See every part's health | Which of the services, the database, RabbitMQ and the worker are working |
+| Look up an order | Every step it took, with each try and how long it took |
+| See failed messages | What failed, why, and how often it was tried |
+| Press "try again" | Sends the message back and lets the order carry on, once |
+| Place a demo order | Picks a customer, products and a test payment, and sends the order |
+
+Some orders can't be fixed by trying again, for example when the bank has no record of the payment. These are marked **needs manual review**, so a person looks at them instead of pressing a button that can't help.
+
+The pass is a signed note the browser keeps but the page's code can't read, so a harmful script can't steal it. The password is kept only in a scrambled form that can't be turned back.
+
+**How we checked it:**
+
+1. **Wrote the tests first.**
+2. **Tried every request without signing in**, with a wrong or expired pass, and with a service's key instead. All were refused.
+3. **Made an order fail, then repaired it through the requests.** It went on to finish, and a second "try again" was refused.
+4. **Made a refund fail while an order was being undone**, then pressed "try again". The money came back once, and the order was cancelled.
+5. **Switched off a service** and saw the health list say so.
+
+**What it doesn't do yet:** there is no web page; that is Milestone 9. There is one operator account.
 
 ## Problems we met, and how we solved them
 
@@ -258,7 +286,6 @@ While one order waits for its next try, the others carry on. The waiting happens
 
 | Milestone | In simple terms |
 |---|---|
-| 8. Monitoring | Let staff see what happened to each order |
 | 9. Dashboard | Show it all on a web page |
 | 10. Final polish | Measure speed, check security and prepare a demo |
 
@@ -278,7 +305,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To watch orders being cancelled, run "Integration Engine: orders that fail" after it. To stop it all and keep your data:
+Then open <http://localhost:8002/docs> to see everything the Customer Service can do, <http://localhost:8004/docs> for the Inventory Service, <http://localhost:8001/docs> for the Order Service, and <http://localhost:8003/docs> for the Payment Service. To watch a whole order, run the Postman folder "Integration Engine: whole order". To watch orders being cancelled, run "Integration Engine: orders that fail" after it. To try the operator's requests, run "Integration Engine: operators". To stop it all and keep your data:
 
 ```powershell
 docker compose stop

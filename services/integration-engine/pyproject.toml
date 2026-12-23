@@ -3,7 +3,13 @@ name = "integration-engine"
 version = "0.1.0"
 description = "Takes each order through payment, stock, confirmation and customer sync"
 requires-python = ">=3.14,<3.15"
-dependencies = ["httpx2", "syncbridge-common[postgres,rabbitmq]", "uvicorn"]
+dependencies = [
+    "httpx2",
+    "pyjwt",
+    "redis",
+    "syncbridge-common[postgres,rabbitmq]",
+    "uvicorn",
+]
 
 [build-system]
 requires = ["hatchling"]

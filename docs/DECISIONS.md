@@ -242,4 +242,24 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | Reconciliation sends the result as a normal event instead of acting on it | The result then has the same retries and duplicate checks as one from a webhook |
 | A payment result also completes the payment request step | It proves that the request arrived, even if its answer was lost |
 | Stock is never put back when an order is undone | It is only undone if stock was refused, or before stock was asked for |
-| A payment that does not exist, or was already refunded, makes the workflow `failed` without a failed message | No message caused it. An operator can see it, but M8 needs to decide how it is resolved |
+| A payment that does not exist, or was already refunded, makes the workflow `failed` without a failed message | No message caused it. ADR-022 shows it as needing manual review |
+
+## ADR-022: Monitoring API
+
+**Status:** Accepted, 2026-12-23. Reported to the owner at the end of M8.
+
+| Decision | Why |
+|---|---|
+| New dependency: PyJWT, as ADR-011 planned. The Engine API also uses the `redis` client, already chosen in ADR-018 | Session tokens and the sign-in limit |
+| One operator, whose password is read from `OPERATOR_PASSWORD` in `.env` and kept in memory only as a salted scrypt hash. No table of users | Only one person operates the system. `.env` already holds every other secret, and a table would need a way to create users |
+| Sessions are signed tokens that are not stored. Signing out removes the cookie | Nothing to clean up. A stolen cookie still works until it expires, which is why it lasts only 60 minutes |
+| `Secure` cookies are on by default and switched off in Compose with `SECURE_COOKIES=false` | Local development uses plain HTTP, where a browser would not send a `Secure` cookie back |
+| Failed sign-ins are counted for each address in Redis: 5 within 15 minutes block that address for the rest of the 15 minutes | If Redis is unavailable, nothing is counted and sign-in still works (ADR-010) |
+| A retry resumes the order and marks the message `retried` before sending the message, all in one transaction | The order stays locked until the transaction ends, so the worker cannot read it while it still shows `failed`. If sending fails, nothing changes |
+| A retried message starts again from its first attempt | The operator retries because the cause was fixed |
+| A message recorded before M7, with no queue, goes back to the queue that receives its event type. An unreadable message cannot be retried | Its queue is then known from its content, or not at all |
+| A failed order with no open failed message is shown as `needs_manual_review`, with no retry. This covers a payment that does not exist or was already refunded (ADR-021) | Repeating would give the same result. A person must look at the payment first. Chosen as the default in the owner's project brief |
+| The message body is never returned | It can hold a payment token |
+| The worker counts as up while RabbitMQ shows it receiving from `integration.order-created` | The worker answers no requests, and the API runs in another container from its health file |
+| Demo options list customers by ID and name only | The form needs nothing more, so no contact details leave the Customer Service |
+

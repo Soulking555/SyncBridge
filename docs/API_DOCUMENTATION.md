@@ -1,6 +1,6 @@
 # API Documentation
 
-Status: **approved contract**, built so far: the common rules, the Customer, Inventory, Order and Payment Services, and the payment webhook. The operator API comes in M8. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
+Status: **approved contract**, built so far: the common rules, the Customer, Inventory, Order and Payment Services, the payment webhook and the operator API. Once a service exists, its generated OpenAPI page (`/docs`) is the detailed reference, and this file must match it.
 
 ## Common rules
 
@@ -261,7 +261,9 @@ Any answer other than `2xx`, or none within 5 seconds, is a failed delivery. It 
 
 ## Integration Engine: operator API
 
-Every endpoint except sign-in needs the session cookie.
+Every path starts with `/api/v1`. Every endpoint except sign-in needs the session cookie, and answers `401 UNAUTHENTICATED` without a valid one. An API key does not replace it. Sign in with the username `operator` and `OPERATOR_PASSWORD` from `.env`.
+
+The cookie `syncbridge_session` lasts 60 minutes. It is `HttpOnly` and `SameSite=Strict`, and `Secure` unless `SECURE_COOKIES=false`, which Compose sets for local development over HTTP. After 5 failed sign-ins from one address, sign-in answers `429 TOO_MANY_ATTEMPTS` with `Retry-After` for 15 minutes.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -288,6 +290,40 @@ GET /workflows/{id}
   "started_at": "2026-12-18T10:00:00Z",
   "finished_at": "2026-12-18T10:00:03Z",
   "steps": [{ "step": "payment_requested", "status": "succeeded", "attempts": 1, "last_error": null }],
-  "activity": [{ "step": "payment_requested", "target_service": "payment-service", "outcome": "succeeded", "attempt": 1, "duration_ms": 42, "message": "Payment accepted", "created_at": "2026-12-18T10:00:00Z" }]
+  "activity": [{ "step": "payment_requested", "target_service": "payment-service", "outcome": "succeeded", "attempt": 1, "duration_ms": 42, "message": "Payment accepted", "created_at": "2026-12-18T10:00:00Z" }],
+  "failed_messages": []
 }
 ```
+
+Workflows also carry `needs_manual_review`: `true` when the order failed and has no open failed message to retry, such as a payment that could not be found (ADR-022). Lists are newest first, with `limit` (1 to 100, default 20) and `next_cursor`.
+
+```json
+GET /failed-messages?status=open
+{
+  "items": [{
+    "id": "uuid", "event_id": "uuid", "workflow_id": "uuid", "order_id": "uuid",
+    "event_type": "order.created", "source_queue": "integration.order-created",
+    "error": "Answered 503", "attempts": 4, "status": "open",
+    "failed_at": "2026-12-18T10:02:40Z", "retried_at": null, "retried_by": null, "can_retry": true
+  }],
+  "next_cursor": null
+}
+```
+
+The message body is never returned, because it can hold a payment token. A retry sends the message back to its queue as a new first attempt, and returns its order to the state it failed from. It answers `409 ALREADY_RETRIED` the second time, `409 CANNOT_RETRY` for a message that cannot be read, and `503 QUEUE_UNAVAILABLE` if RabbitMQ does not take it; the message then stays open.
+
+```json
+GET /monitoring/summary?window=24h
+{
+  "window": "24h", "total": 12,
+  "by_status": { "in_progress": 0, "awaiting_payment": 1, "compensating": 0, "completed": 9, "cancelled": 1, "failed": 1 },
+  "success_rate": 0.82, "average_duration_ms": 1840,
+  "open_failed_messages": 1, "needs_manual_review": 0
+}
+```
+
+`window` is hours or days, up to `30d`. Counts cover workflows started in the window; the last two cover all time. `success_rate` is completed out of finished orders.
+
+`GET /monitoring/services` answers `{"services": [{"name": "order-service", "status": "up"}, ...]}` for the four services, `engine-worker` (up while it receives from its queue), `postgresql` and `rabbitmq`. Each check waits at most 2 seconds.
+
+`GET /demo/options` lists customers by ID and name only, active products, and the test payment tokens. `POST /demo/orders` takes the Order Service's body (`customer_id`, `items`, `payment_token`, nothing else) and passes it on with its `Idempotency-Key`. A refusal is passed back as it came; no answer is `503 SERVICE_UNAVAILABLE`.

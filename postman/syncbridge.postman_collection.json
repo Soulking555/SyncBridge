@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SyncBridge",
-    "description": "Run the requests in order. Copy EXTERNAL_CLIENT_API_KEY and INTEGRATION_ENGINE_API_KEY from .env into the collection variables as current values only, so they are never exported.",
+    "description": "Run the requests in order. Copy EXTERNAL_CLIENT_API_KEY, INTEGRATION_ENGINE_API_KEY and OPERATOR_PASSWORD from .env into the collection variables as current values only, so they are never exported.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -2173,6 +2173,359 @@
           }
         }
       ]
+    },
+    {
+      "name": "Integration Engine: operators",
+      "item": [
+        {
+          "name": "Workflows need a session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Error is UNAUTHENTICATED\", () => pm.expect(pm.response.json().error.code).to.eql(\"UNAUTHENTICATED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/workflows"
+          }
+        },
+        {
+          "name": "Sign in with a wrong password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Error is INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().error.code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{engine_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"operator\",\n  \"password\": \"wrong\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Sign in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Signed in as operator\", () => pm.expect(pm.response.json().username).to.eql(\"operator\"));",
+                  "pm.test(\"Cookie is HttpOnly\", () => pm.expect(pm.response.headers.get(\"Set-Cookie\")).to.include(\"HttpOnly\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{engine_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"operator\",\n  \"password\": \"{{operator_password}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Who is signed in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/auth/me"
+          }
+        },
+        {
+          "name": "Summary of the last 24 hours",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Counts every status\", () => pm.expect(Object.keys(pm.response.json().by_status)).to.have.length(6));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/monitoring/summary?window=24h"
+          }
+        },
+        {
+          "name": "Health of every part",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"All seven are up\", () => {",
+                  "  const services = pm.response.json().services;",
+                  "  pm.expect(services).to.have.length(7);",
+                  "  services.forEach((s) => pm.expect(s.status, s.name).to.eql(\"up\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/monitoring/services"
+          }
+        },
+        {
+          "name": "Latest workflows",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().items;",
+                  "pm.test(\"Lists workflows\", () => pm.expect(items.length).to.be.above(0));",
+                  "if (items.length) pm.collectionVariables.set(\"workflow_id\", items[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/workflows?limit=5"
+          }
+        },
+        {
+          "name": "One workflow with its steps",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has steps and activity\", () => pm.expect(pm.response.json()).to.include.keys(\"steps\", \"activity\", \"failed_messages\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/workflows/{{workflow_id}}"
+          }
+        },
+        {
+          "name": "Open failed messages",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No body is shown\", () => pm.response.json().items.forEach((m) => pm.expect(m).to.not.have.property(\"body\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/failed-messages?status=open"
+          }
+        },
+        {
+          "name": "Retry a failed message that does not exist",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{engine_url}}/failed-messages/00000000-0000-4000-8000-000000000000/retry"
+          }
+        },
+        {
+          "name": "Choices for a demo order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const options = pm.response.json();",
+                  "pm.test(\"Offers tok_success\", () => pm.expect(options.payment_tokens.map((t) => t.token)).to.include(\"tok_success\"));",
+                  "pm.test(\"Customers show no email\", () => options.customers.forEach((c) => pm.expect(c).to.not.have.property(\"email\")));",
+                  "const product = options.products.find((p) => p.on_hand > 0);",
+                  "pm.test(\"A product is in stock\", () => pm.expect(product).to.exist);",
+                  "pm.collectionVariables.set(\"demo_customer_id\", options.customers[0].id);",
+                  "pm.collectionVariables.set(\"demo_sku\", product.sku);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/demo/options"
+          }
+        },
+        {
+          "name": "Place a demo order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"demo_order_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{engine_url}}/demo/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"{{demo_customer_id}}\",\n  \"items\": [\n    {\n      \"sku\": \"{{demo_sku}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"payment_token\": \"tok_success\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Demo order completes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const found = pm.response.json().items[0];",
+                  "const tries = Number(pm.collectionVariables.get(\"tries\") || 0);",
+                  "if (!(found && found.status === \"completed\") && tries < 30) {",
+                  "  pm.collectionVariables.set(\"tries\", tries + 1);",
+                  "  setTimeout(() => {}, 500);",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "  pm.collectionVariables.set(\"tries\", 0);",
+                  "  pm.test(\"Is completed\", () => pm.expect(found.status).to.eql(\"completed\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/workflows?order_id={{demo_order_id}}"
+          }
+        },
+        {
+          "name": "Sign out",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{engine_url}}/auth/logout"
+          }
+        },
+        {
+          "name": "Signed out",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{engine_url}}/auth/me"
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -2258,6 +2611,26 @@
     },
     {
       "key": "tries",
+      "value": ""
+    },
+    {
+      "key": "operator_password",
+      "value": ""
+    },
+    {
+      "key": "workflow_id",
+      "value": ""
+    },
+    {
+      "key": "demo_customer_id",
+      "value": ""
+    },
+    {
+      "key": "demo_sku",
+      "value": ""
+    },
+    {
+      "key": "demo_order_id",
       "value": ""
     }
   ]

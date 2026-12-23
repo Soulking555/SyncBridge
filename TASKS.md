@@ -1,7 +1,7 @@
 # Tasks
 
-**Current milestone:** M7, Integration Engine, failure handling. Built and verified; committed on owner request. M8 waits for approval.
-**Last updated:** 2026-12-22
+**Current milestone:** M8, Monitoring API. Built and verified; committed on owner request. M9 waits for approval.
+**Last updated:** 2026-12-23
 
 | Status | Meaning |
 |---|---|
@@ -145,6 +145,21 @@ Evidence is from 2026-12-22. "Full run" is `uv run python -m pytest --cov`: 484 
 
 An earlier full run also passed all 484 tests but ended with a cleanup error, because the computer slept for 48 minutes during it. The run above is a complete repeat. Rules were not broken on purpose, as in M6.
 
-## M8 to M10
+## M8: Monitoring API
+
+Evidence is from 2026-12-23. "Full run" is `uv run python -m pytest --cov`: 549 passed, 96% coverage. "Engine tests" are `services/integration-engine/tests`, with real PostgreSQL, RabbitMQ and Redis and stand-ins for the four services.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M8-1 | Operator sign-in, sign-out and session cookie | Completed | Fast tests: every endpoint refuses no cookie, a wrong, expired or unsigned one, and an API key. Cookie is `HttpOnly`, `SameSite=Strict`, `Secure` by default |
+| M8-2 | Failed sign-ins limited | Completed | Engine tests: the sixth try is refused with `429` even with the right password. Fast tests: sign-in still works without Redis |
+| M8-3 | Workflow list and detail, summary, service health | Completed | Engine tests: pages, filters, counts, success rate, a stopped service and a stopped worker shown as down |
+| M8-4 | Retry of failed messages | Completed | Engine tests: a failed order repaired and completed through the API; a second retry refused with `409`; an order being undone is undone after retry; RabbitMQ outage leaves the message open |
+| M8-5 | Orders that need a person | Completed | Engine tests: a payment that cannot be found is `needs_manual_review`, with nothing to retry (ADR-022) |
+| M8-6 | Demo order endpoints | Completed | Engine tests: names only, active products, `Idempotency-Key` passed on, refusals passed back, extra fields refused |
+| M8-7 | Postman requests for operators | Completed | Run with Newman: 88 requests, 131 checks, 0 failures |
+| M8-8 | Guide and documents updated | Completed | `docs/HOW_IT_WAS_BUILT.md`, `docs/API_DOCUMENTATION.md`, ADR-022, README, CHANGELOG |
+
+## M9 and M10
 
 All **Pending**. Scope is in [ROADMAP.md](ROADMAP.md). Each is broken into tasks here when it is approved to start.

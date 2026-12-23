@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import case, insert, select, update
+from sqlalchemy import and_, case, exists, func, insert, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -187,6 +187,163 @@ class EngineRepository:
         )
 
 
+OPEN_FAILURE = exists().where(
+    failed_messages.c.workflow_id == workflows.c.id, failed_messages.c.status == "open"
+)
+NEEDS_REVIEW = and_(workflows.c.status == "failed", ~OPEN_FAILURE).label("needs_manual_review")
+LISTED_WORKFLOW = (
+    workflows.c.id,
+    workflows.c.order_id,
+    workflows.c.status,
+    workflows.c.outcome_reason,
+    workflows.c.correlation_id,
+    workflows.c.started_at,
+    workflows.c.updated_at,
+    workflows.c.finished_at,
+    NEEDS_REVIEW,
+)
+LISTED_FAILURE = (
+    *failed_messages.c,
+    workflows.c.order_id,
+)
+
+
+class OperatorRepository:
+    """What operators read and repair. Works inside one transaction."""
+
+    def __init__(self, connection: AsyncConnection) -> None:
+        self.connection = connection
+
+    async def _all(self, statement: Any) -> list[dict[str, Any]]:
+        return [dict(row) for row in (await self.connection.execute(statement)).mappings()]
+
+    async def list_workflows(
+        self,
+        limit: int,
+        status: str | None = None,
+        order_id: str | None = None,
+        after: tuple[datetime, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Newest first."""
+        statement = select(*LISTED_WORKFLOW)
+        if status:
+            statement = statement.where(workflows.c.status == status)
+        if order_id:
+            statement = statement.where(workflows.c.order_id == order_id)
+        if after:
+            position = tuple_(workflows.c.started_at, workflows.c.id)
+            types = [workflows.c.started_at.type, workflows.c.id.type]
+            statement = statement.where(position < tuple_(*after, types=types))
+        order = (workflows.c.started_at.desc(), workflows.c.id.desc())
+        return await self._all(statement.order_by(*order).limit(limit))
+
+    async def get_workflow(self, workflow_id: str) -> dict[str, Any] | None:
+        rows = await self._all(select(*LISTED_WORKFLOW).where(workflows.c.id == workflow_id))
+        return rows[0] if rows else None
+
+    async def list_steps(self, workflow_id: str) -> list[dict[str, Any]]:
+        statement = (
+            select(workflow_steps)
+            .where(workflow_steps.c.workflow_id == workflow_id)
+            .order_by(workflow_steps.c.started_at.asc().nulls_last(), workflow_steps.c.step)
+        )
+        return await self._all(statement)
+
+    async def list_activity(self, workflow_id: str) -> list[dict[str, Any]]:
+        statement = (
+            select(activity_log)
+            .where(activity_log.c.workflow_id == workflow_id)
+            .order_by(activity_log.c.id)
+        )
+        return await self._all(statement)
+
+    async def list_failed_messages(
+        self,
+        limit: int,
+        status: str | None = None,
+        workflow_id: str | None = None,
+        after: tuple[datetime, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Newest first."""
+        statement = select(*LISTED_FAILURE).select_from(
+            failed_messages.outerjoin(workflows, workflows.c.id == failed_messages.c.workflow_id)
+        )
+        if status:
+            statement = statement.where(failed_messages.c.status == status)
+        if workflow_id:
+            statement = statement.where(failed_messages.c.workflow_id == workflow_id)
+        if after:
+            position = tuple_(failed_messages.c.failed_at, failed_messages.c.id)
+            types = [failed_messages.c.failed_at.type, failed_messages.c.id.type]
+            statement = statement.where(position < tuple_(*after, types=types))
+        order = (failed_messages.c.failed_at.desc(), failed_messages.c.id.desc())
+        return await self._all(statement.order_by(*order).limit(limit))
+
+    async def lock_failed_message(self, message_id: str) -> dict[str, Any] | None:
+        statement = (
+            select(*LISTED_FAILURE)
+            .select_from(
+                failed_messages.outerjoin(
+                    workflows, workflows.c.id == failed_messages.c.workflow_id
+                )
+            )
+            .where(failed_messages.c.id == message_id)
+            .with_for_update(of=failed_messages)
+        )
+        rows = await self._all(statement)
+        return rows[0] if rows else None
+
+    async def mark_retried(self, message_id: str, operator: str, now: datetime) -> None:
+        await self.connection.execute(
+            update(failed_messages)
+            .where(failed_messages.c.id == message_id)
+            .values(status="retried", retried_at=now, retried_by=operator)
+        )
+
+    async def resume_workflow(self, workflow_id: str, now: datetime) -> None:
+        """Return a failed workflow to the state it failed from. The reason is kept only while
+        an order is being undone, because it says why."""
+        is_undoing = workflows.c.failed_from == "compensating"
+        await self.connection.execute(
+            update(workflows)
+            .where(workflows.c.id == workflow_id, workflows.c.status == "failed")
+            .values(
+                status=workflows.c.failed_from,
+                outcome_reason=case((is_undoing, workflows.c.outcome_reason), else_=None),
+                failed_from=None,
+                finished_at=None,
+                updated_at=now,
+            )
+        )
+
+    async def count_by_status(self, since: datetime) -> tuple[dict[str, int], float | None]:
+        """Workflows started since then: how many have each status, and the average time in
+        milliseconds that completed ones took."""
+        duration = func.extract("epoch", workflows.c.finished_at - workflows.c.started_at)
+        is_completed = workflows.c.status == "completed"
+        statement = (
+            select(
+                workflows.c.status,
+                func.count().label("count"),
+                func.avg(case((is_completed, duration))).label("seconds"),
+            )
+            .where(workflows.c.started_at >= since)
+            .group_by(workflows.c.status)
+        )
+        rows = await self._all(statement)
+        seconds = next((row["seconds"] for row in rows if row["status"] == "completed"), None)
+        counts = {row["status"]: row["count"] for row in rows}
+        return counts, None if seconds is None else float(seconds) * 1000
+
+    async def count_problems(self) -> tuple[int, int]:
+        """Open failed messages, and failed workflows that have none to retry."""
+        open_messages = select(func.count()).where(failed_messages.c.status == "open")
+        needs_review = select(func.count()).where(workflows.c.status == "failed", ~OPEN_FAILURE)
+        first = (await self.connection.execute(open_messages)).scalar_one()
+        second = (await self.connection.execute(needs_review)).scalar_one()
+        return first, second
+
+
 class EngineDatabase:
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
@@ -195,3 +352,8 @@ class EngineDatabase:
     async def transaction(self) -> AsyncIterator[EngineRepository]:
         async with self.engine.begin() as connection:
             yield EngineRepository(connection)
+
+    @asynccontextmanager
+    async def operator_transaction(self) -> AsyncIterator[OperatorRepository]:
+        async with self.engine.begin() as connection:
+            yield OperatorRepository(connection)

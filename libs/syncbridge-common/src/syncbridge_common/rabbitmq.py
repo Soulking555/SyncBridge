@@ -53,6 +53,46 @@ class RabbitPublisher:
                 await self.close()
             raise PublishError(type(error).__name__) from error
 
+    async def send_to_queue(self, queue: str, body: bytes, message_id: str) -> None:
+        """Send a message straight to one queue, through the default exchange. Return only
+        once RabbitMQ has stored it; raise PublishError otherwise."""
+        message = aio_pika.Message(
+            body,
+            content_type="application/json",
+            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            message_id=message_id,
+        )
+        exchange = None
+        try:
+            exchange = await self._get_exchange()
+            channel = self.channel
+            if channel is None:  # Closed by someone else in the meantime.
+                raise ConnectionError("The channel closed")
+            await channel.default_exchange.publish(
+                message, queue, mandatory=True, timeout=TIMEOUT_SECONDS
+            )
+        except DeliveryError as error:
+            raise PublishError("The queue does not exist") from error
+        except Exception as error:
+            if exchange is self.exchange:
+                await self.close()
+            raise PublishError(type(error).__name__) from error
+
+    async def count_consumers(self, queue: str) -> int:
+        """How many programs are receiving from the queue. Raises if it does not exist."""
+        await self._get_exchange()
+        if self.connection is None:
+            raise ConnectionError("The connection closed")
+        # A channel of its own, because RabbitMQ closes the channel if the queue is missing.
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            channel = await self.connection.channel()
+            try:
+                declared = await channel.declare_queue(queue, passive=True)
+                return declared.declaration_result.consumer_count or 0
+            finally:
+                if not channel.is_closed:
+                    await channel.close()
+
     async def _get_exchange(self) -> AbstractExchange:
         async with self.connecting:  # Simultaneous callers share one connection.
             # After an outage only the channel is certain to be marked as closed.
