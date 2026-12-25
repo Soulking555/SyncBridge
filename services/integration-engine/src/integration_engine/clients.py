@@ -22,6 +22,21 @@ INSUFFICIENT_STOCK = "INSUFFICIENT_STOCK"
 TOO_MANY_REQUESTS = 429
 
 
+class ShipmentReply(BaseModel):
+    """What the operator sees. The customer's ID is left out."""
+
+    tracking_number: str
+    status: str
+    created_at: str
+    packed_at: str | None = None
+    shipped_at: str | None = None
+    delivered_at: str | None = None
+
+
+class ShipmentsReply(BaseModel):
+    items: list[ShipmentReply]
+
+
 class PaymentReply(BaseModel):
     id: str
 
@@ -90,6 +105,7 @@ class ServiceClients:
         payment: str,
         inventory: str,
         notification: str,
+        shipping: str,
     ) -> None:
         self.http = http
         self.health_urls = {
@@ -98,12 +114,14 @@ class ServiceClients:
             "payment-service": f"{payment}/health/ready",
             "inventory-service": f"{inventory}/health/ready",
             "notification-service": f"{notification}/health/ready",
+            "shipping-service": f"{shipping}/health/ready",
         }
         self.order_url = f"{order}/api/v1"
         self.customer_url = f"{customer}/api/v1"
         self.payment_url = f"{payment}/api/v1"
         self.inventory_url = f"{inventory}/api/v1"
         self.notification_url = f"{notification}/api/v1"
+        self.shipping_url = f"{shipping}/api/v1"
 
     async def request_payment(self, payment: NewPayment) -> str:
         """Return the payment's ID."""
@@ -169,7 +187,19 @@ class ServiceClients:
         }
         if notice.kind == "order_cancelled":
             body |= {"reason": notice.reason, "refunded": notice.refunded}
+        if notice.kind == "order_shipped":
+            body["tracking_number"] = notice.tracking_number
         await self._send("POST", f"{self.notification_url}/notifications", body)
+
+    async def find_shipment(self, order_id: str) -> ShipmentReply | None:
+        url = f"{self.shipping_url}/shipments?order_id={order_id}"
+        reply = await self._call(ShipmentsReply, "GET", url)
+        return reply.items[0] if reply.items else None  # One shipment per order at most.
+
+    async def request_shipment(self, order_id: str, customer_id: str) -> None:
+        """The Shipping Service creates one shipment per order, however often asked."""
+        body = {"order_id": order_id, "customer_id": customer_id}
+        await self._send("POST", f"{self.shipping_url}/shipments", body)
 
     async def is_ready(self, service: str) -> bool:
         try:

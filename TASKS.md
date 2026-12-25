@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M11, Notification Service, added on owner request. Built and verified, not committed yet. M10 is committed and pushed (CI passed).
+**Current milestone:** M12, Shipping Service (simulated), added on owner request. Built and verified, not committed yet. M11 is also built and verified but not committed. M10 is committed and pushed (CI passed).
 **Last updated:** 2026-12-23
 
 | Status | Meaning |
@@ -202,3 +202,17 @@ Evidence is from 2026-12-23. Full run: `uv run python -m pytest --cov`, 587 pass
 | M11-6 | Mailpit test inbox and database setup for existing installations | Completed | Development stack: all 13 containers healthy; `notifications_db` created on the existing volume |
 | M11-7 | Works on the real system | Completed | Browser: a confirmed and a declined order each produced one email in Mailpit. Mailpit stopped, order placed: order completed at once, email waited, then sent once on attempt 3. End-to-end test `test_customer_is_emailed_when_the_order_is_confirmed_or_cancelled` |
 | M11-8 | Dashboard reaches a rebuilt Engine | Completed | nginx looks the Engine up again; Engine recreated, dashboard answered at once |
+
+## M12: Shipping Service (simulated)
+
+Evidence is from 2026-12-23. Full run: `uv run python -m pytest --cov`, 622 passed, 94% coverage (one shipping log test was fixed and rerun with the system tests: 71 passed).
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M12-1 | Design and ADR | Completed | ADR-025; ROADMAP, ARCHITECTURE, API and schema docs |
+| M12-2 | Shipping Service: one shipment per order, packed, shipped, delivered on a timer | Completed | `services/shipping-service/tests`: 9 rules tests and 6 tests against PostgreSQL and RabbitMQ |
+| M12-3 | Events saved with each change and published to RabbitMQ; wait while it is down | Completed | `test_shipment_is_packed_shipped_and_delivered_with_an_event_for_each`, `test_events_wait_while_rabbitmq_is_unreachable` |
+| M12-4 | Engine requests the shipment and emails on shipped and delivered | Completed | Engine tests: main path, repeated events, unknown order set aside, step stopped, temporary and permanent failures |
+| M12-5 | Shipped and delivered emails | Completed | Notification tests: tracking number in the email, one email per kind |
+| M12-6 | Dashboard shows the shipment, behind sign-in | Completed | 2 dashboard tests; Engine test `test_operator_sees_where_the_parcel_is`; the endpoint answers 401 without sign-in |
+| M12-7 | Works on the real system | Completed | Browser: order placed on the dashboard, delivered about 20 s later, tracking number shown; Mailpit had the confirmed, on its way and delivered emails. System test `test_parcel_is_delivered_and_the_customer_told_at_each_stage` |

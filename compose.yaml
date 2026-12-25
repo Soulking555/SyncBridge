@@ -37,6 +37,7 @@ services:
     environment:
       POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
       NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?Set NOTIFICATIONS_DB_PASSWORD in .env}
+      SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:?Set SHIPPING_DB_PASSWORD in .env}
     volumes:
       - ./infra/postgres/add-databases.sh:/setup/add-databases.sh:ro
     depends_on:
@@ -268,6 +269,37 @@ services:
       retries: 10
       start_period: 20s
 
+  shipping-service:
+    build:
+      context: .
+      dockerfile: services/shipping-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://shipping_user:${SHIPPING_DB_PASSWORD}@postgres:5432/shipping_db
+      RABBITMQ_URL: amqp://syncbridge:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      API_KEYS: *api-keys
+      # Seconds a simulated parcel spends in each stage.
+      PACK_AFTER_SECONDS: ${PACK_AFTER_SECONDS:-3}
+      SHIP_AFTER_SECONDS: ${SHIP_AFTER_SECONDS:-5}
+      DELIVER_AFTER_SECONDS: ${DELIVER_AFTER_SECONDS:-10}
+    ports:
+      - "127.0.0.1:${SHIPPING_SERVICE_HOST_PORT:-8007}:8007"
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8007/health/ready", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
   engine-api:
     build:
       context: .
@@ -292,6 +324,7 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8003
       INVENTORY_SERVICE_URL: http://inventory-service:8004
       NOTIFICATION_SERVICE_URL: http://notification-service:8006
+      SHIPPING_SERVICE_URL: http://shipping-service:8007
     ports:
       - "127.0.0.1:${ENGINE_API_HOST_PORT:-8005}:8005"
     depends_on:
@@ -326,6 +359,7 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8003
       INVENTORY_SERVICE_URL: http://inventory-service:8004
       NOTIFICATION_SERVICE_URL: http://notification-service:8006
+      SHIPPING_SERVICE_URL: http://shipping-service:8007
       SERVICE_API_KEY: ${INTEGRATION_ENGINE_API_KEY}
       # Waits before a failed call is tried again, and before a missing payment result is asked for.
       RETRY_DELAYS_SECONDS: "${RETRY_DELAYS_SECONDS:-[5, 30, 120]}"
@@ -345,6 +379,8 @@ services:
       inventory-service:
         condition: service_healthy
       notification-service:
+        condition: service_healthy
+      shipping-service:
         condition: service_healthy
     healthcheck:
       # The worker touches this file every 5 seconds while it is connected.

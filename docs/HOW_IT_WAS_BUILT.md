@@ -321,6 +321,18 @@ How it fits in:
 
 **Using a real email provider later** means filling in its SMTP details in `.env` (see ADR-024). No code changes.
 
+## Step 13: Parcels on their way (Milestone 12)
+
+Next came a **Shipping Service**. Like the Payment Service, it is a simulation: no courier and no address, just a parcel that moves on a timer.
+
+1. Once an order is confirmed, the Integration Engine asks the Shipping Service for a shipment. It gets a tracking number such as `SB0123456789IN`.
+2. A few seconds later the parcel is packed, then shipped, then delivered (3, 5 and 10 seconds; the times are settings).
+3. When it is shipped and when it is delivered, the Shipping Service sends an event through RabbitMQ. It saves each event together with the change, so a RabbitMQ outage only delays it.
+4. The Engine turns each event into an email: "Your order is on its way", with the tracking number, and "Your order has been delivered".
+5. The order page on the dashboard shows where the parcel is. Like the rest of the dashboard, it needs the operator sign-in.
+
+**How we checked it:** new tests for the Shipping Service, the Engine's shipping steps, the emails and the dashboard section; a system test that follows an order until it is delivered and finds all three emails. On the real system, an order placed on the dashboard was delivered about 20 seconds later and the customer had three emails.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -336,10 +348,11 @@ How it fits in:
 | Breaking a service to test a failure takes about three minutes, because of the waits between tries | Kept the real waits for the demo; the tests use shorter ones |
 | The database server only creates databases the very first time it starts, so an existing installation would never get the new one | A small setup step now adds missing databases at every start |
 | After the Engine was rebuilt, the dashboard said "The Engine answered 502" | The dashboard's web server kept the Engine's old address. It now looks the address up again every 10 seconds |
+| A repeated "shipped" message was handled twice at the same moment in a test | Harmless: both ask the Notification Service for the same email, and it sends one. The test now checks the outcome rather than the count |
 
 ## What comes next
 
-All ten planned milestones and the Notification Service are built. Ideas for later are listed in [ROADMAP.md](../ROADMAP.md).
+All ten planned milestones, the Notification Service and the Shipping Service are built. Ideas for later are listed in [ROADMAP.md](../ROADMAP.md).
 
 ## Try it yourself
 

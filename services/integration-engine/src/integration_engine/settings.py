@@ -33,6 +33,7 @@ class ApiSettings(ServiceSettings):
     payment_service_url: str
     inventory_service_url: str
     notification_service_url: str
+    shipping_service_url: str
     call_timeout_seconds: float = 5
 
 
@@ -48,6 +49,7 @@ class WorkerSettings(ProcessSettings):
     payment_service_url: str
     inventory_service_url: str
     notification_service_url: str
+    shipping_service_url: str
     call_timeout_seconds: float = 5
     messages_at_once: int = 10
     """For each queue."""

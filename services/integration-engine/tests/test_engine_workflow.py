@@ -47,6 +47,7 @@ STEPS = [
     "stock_deducted",
     "order_confirmed",
     "customer_synced",
+    "shipment_requested",
     "customer_notified",
 ]
 
@@ -89,6 +90,7 @@ class OtherServices:
         self.summaries: dict[str, dict] = {}
         self.refunded: set[str] = set()
         self.reasons: dict[str, str] = {}
+        self.shipments: dict[str, dict] = {}
         self.notices: dict[tuple[str, str], dict] = {}
         """Notifications asked for, by order and kind."""
         self.known_payment: dict | None = None
@@ -104,6 +106,7 @@ class OtherServices:
             "stock-deductions": "deduct",
             "customers": "sync",
             "notifications": "notify",
+            "shipments": "ship",
         }
         name = names.get(path[0])
         name = name or body.get("status", "read")
@@ -134,6 +137,12 @@ class OtherServices:
         if name == "sync":
             self.summaries[path[3]] = body
             return httpx2.Response(200, json={})
+        if name == "ship":
+            is_new = body["order_id"] not in self.shipments
+            shipment = self.shipments.setdefault(
+                body["order_id"], body | {"id": str(uuid.uuid4()), "status": "preparing"}
+            )
+            return httpx2.Response(202 if is_new else 200, json=shipment)
         if name == "notify":
             is_new = (body["order_id"], body["kind"]) not in self.notices
             self.notices.setdefault((body["order_id"], body["kind"]), body)
@@ -155,6 +164,8 @@ class OtherServices:
             name = "list-products"
         elif request.method == "POST" and path == ["orders"]:
             name = "place"
+        elif request.method == "GET" and path == ["shipments"]:
+            name = "find-shipment"
         else:
             return None
         self.calls.append(name)
@@ -163,6 +174,9 @@ class OtherServices:
             if isinstance(answer, Exception):
                 raise answer
             return answer
+        if name == "find-shipment":
+            shipment = self.shipments.get(request.url.params["order_id"])
+            return httpx2.Response(200, json={"items": [shipment] if shipment else []})
         if name == "list-customers":
             customer = {"id": CUSTOMER, "name": "Ada", "email": "ada@example.com", "phone": None}
             return httpx2.Response(200, json={"items": [customer], "next_cursor": None})
@@ -312,6 +326,7 @@ def settings(database_url, vhost_url) -> WorkerSettings:
         payment_service_url="http://payments",
         inventory_service_url="http://inventory",
         notification_service_url="http://notifications",
+        shipping_service_url="http://shipping",
         retry_seconds=0.1,
         retry_delays_seconds=RETRY_DELAYS,
         reconcile_every_seconds=0.1,
@@ -339,6 +354,7 @@ def api(database_url, vhost_url, broker, others, redis_url):
         payment_service_url="http://payments",
         inventory_service_url="http://inventory",
         notification_service_url="http://notifications",
+        shipping_service_url="http://shipping",
         redis_url=SecretStr(redis_url),
     )
     transport = httpx2.MockTransport(others)
@@ -450,8 +466,10 @@ def test_order_goes_through_every_step(
         "deduct",
         "confirmed",
         "sync",
+        "ship",
         "notify",
     ]
+    assert others.shipments[order_id]["customer_id"] == CUSTOMER
     assert others.notices == {
         (order_id, "order_confirmed"): {
             "order_id": order_id,
@@ -507,7 +525,9 @@ def test_result_may_arrive_before_the_payment_request_has_returned(
     assert workflow() == ("completed", None, None)
 
 
-@pytest.mark.parametrize("stopped_during", ["pay", "paid", "deduct", "confirmed", "sync", "notify"])
+@pytest.mark.parametrize(
+    "stopped_during", ["pay", "paid", "deduct", "confirmed", "sync", "ship", "notify"]
+)
 def test_worker_stopped_during_a_step_resumes_after_restart(
     settings, broker, others, workflow, order_id, stopped_during, failures
 ):
@@ -551,6 +571,59 @@ def test_order_completes_after_every_connection_to_rabbitmq_was_lost(
     assert send_webhook(api, result(order_id)).status_code == 202
     wait_until(is_completed(workflow))
     assert failures() == []
+
+
+# Shipping
+
+
+def shipment_event(order_id: str, stage: str) -> tuple[str, bytes]:
+    data = {
+        "shipment_id": str(uuid.UUID(int=1)),
+        "order_id": order_id,
+        "tracking_number": "SB0123456789IN",
+    }
+    event = make_event(f"shipment.{stage}", data)
+    return event["event_type"], json.dumps(event).encode()
+
+
+def test_customer_is_told_when_the_parcel_is_shipped_and_delivered(
+    worker, broker, others, workflow, order_id, database_url, failures
+):
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    broker.send(*paid(order_id))
+    wait_until(is_completed(workflow))
+    shipped, delivered = shipment_event(order_id, "shipped"), shipment_event(order_id, "delivered")
+    broker.send(*shipped, shipped[1])
+    broker.send(*delivered)
+
+    def statuses():
+        return {step: status for step, (status, _) in steps(database_url).items()}
+
+    # Both copies of the repeated message may be handled at once; each asks for the same email.
+    later = ["shipment_shipped", "shipment_delivered"]
+    wait_until(lambda: statuses() == dict.fromkeys([*STEPS, *later], "succeeded"))
+    broker.send(*delivered)
+    time.sleep(0.3)
+    assert steps(database_url)["shipment_delivered"] == ("succeeded", 1)
+    assert others.notices[(order_id, "order_shipped")] == {
+        "order_id": order_id,
+        "customer_id": CUSTOMER,
+        "kind": "order_shipped",
+        "total_minor": 499800,
+        "currency": "INR",
+        "tracking_number": "SB0123456789IN",
+    }
+    assert others.notices[(order_id, "order_delivered")]["kind"] == "order_delivered"
+    assert len(others.notices) == 3
+    assert workflow() == ("completed", None, None)
+    assert failures() == []
+
+
+def test_shipment_event_for_an_unknown_order_is_set_aside(worker, broker, failures):
+    broker.send(*shipment_event(str(uuid.uuid4()), "shipped"))
+    [(_, queue, error, _, _)] = wait_until(failures)
+    assert (queue, error) == ("integration.shipping-events", "The order is not known")
 
 
 # Orders that are undone
@@ -661,7 +734,7 @@ def test_order_that_cannot_be_undone_keeps_its_reason(
 
 
 @pytest.mark.parametrize(
-    "failing", ["pay", "paid", "deduct", "confirmed", "sync", "notify", "refund"]
+    "failing", ["pay", "paid", "deduct", "confirmed", "sync", "ship", "notify", "refund"]
 )
 def test_temporary_failure_is_tried_again_until_the_order_finishes(
     worker, broker, others, workflow, order_id, database_url, failures, failing
@@ -694,7 +767,7 @@ def test_temporary_failure_is_tried_again_until_the_order_finishes(
 @pytest.mark.parametrize(
     ("status", "attempts"), [(503, 4), (429, 4), (422, 1)], ids=["outage", "busy", "refused"]
 )
-@pytest.mark.parametrize("failing", ["pay", "deduct", "sync", "notify"])
+@pytest.mark.parametrize("failing", ["pay", "deduct", "sync", "ship", "notify"])
 def test_permanent_failure_is_recorded_and_stops_the_order(
     worker, broker, others, workflow, order_id, database_url, failures, failing, status, attempts
 ):
@@ -710,6 +783,7 @@ def test_permanent_failure_is_recorded_and_stops_the_order(
         "pay": "order-created",
         "deduct": "payment-events",
         "sync": "customer-sync",
+        "ship": "customer-sync",
         "notify": "customer-sync",
     }
     assert queue == f"integration.{names[failing]}"
@@ -1149,6 +1223,7 @@ def test_service_health_is_reported(operator, worker, others):
         "payment-service": "up",
         "inventory-service": "down",
         "notification-service": "up",
+        "shipping-service": "up",
         "engine-worker": "up",
         "postgresql": "up",
         "rabbitmq": "up",
@@ -1158,6 +1233,30 @@ def test_service_health_is_reported(operator, worker, others):
 def test_worker_that_is_not_running_is_reported_down(operator, broker):
     services = operator.get("/api/v1/monitoring/services").json()["services"]
     assert {service["name"]: service["status"] for service in services}["engine-worker"] == "down"
+
+
+def test_operator_sees_where_the_parcel_is(operator, worker, broker, others, workflow, order_id):
+    broker.send("order.created", created(order_id))
+    wait_until(is_waiting(workflow))
+    item = find_workflow(operator, order_id)
+    path = f"/api/v1/workflows/{item['id']}/shipment"
+    assert operator.get(path).json() == {"shipment": None}
+    broker.send(*paid(order_id))
+    wait_until(is_completed(workflow))
+    others.shipments[order_id] |= {
+        "tracking_number": "SB0123456789IN",
+        "status": "shipped",
+        "created_at": "2026-12-23T10:00:00Z",
+        "packed_at": "2026-12-23T10:00:03Z",
+        "shipped_at": "2026-12-23T10:00:08Z",
+        "delivered_at": None,
+    }
+    shipment = operator.get(path).json()["shipment"]
+    assert (shipment["status"], shipment["tracking_number"]) == ("shipped", "SB0123456789IN")
+    assert "customer_id" not in shipment
+    others.answers["find-shipment"] = httpx2.ConnectError("down")
+    assert operator.get(path).status_code == 503
+    assert operator.get(f"/api/v1/workflows/{uuid.uuid4()}/shipment").status_code == 404
 
 
 def test_demo_lists_choices_without_contact_details(operator, others):

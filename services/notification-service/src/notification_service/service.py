@@ -20,6 +20,7 @@ class NotificationService:
         currency: str,
         reason: str | None,
         refunded: bool,
+        tracking_number: str | None,
         correlation_id: str,
     ) -> tuple[Record, bool]:
         """Store the notification, to be sent at once. Return it, and whether it is new. Asking
@@ -41,6 +42,7 @@ class NotificationService:
             created_at=now,
             sent_at=None,
             next_attempt_at=now,
+            tracking_number=tracking_number,
         )
         async with self.database.transaction() as repository:
             is_new = await repository.add(record)

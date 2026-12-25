@@ -89,3 +89,30 @@ test("failed messages can be retried once; others cannot", async () => {
   await user.click(buttons[0]);
   expect(await screen.findByRole("alert")).toHaveTextContent("already retried");
 });
+
+test("a workflow shows where its parcel is", async () => {
+  mockApi({
+    [`GET /api/v1/workflows/${WORKFLOW.id}`]: {
+      ...WORKFLOW, status: "completed", steps: [], activity: [], failed_messages: [],
+    },
+    [`GET /api/v1/workflows/${WORKFLOW.id}/shipment`]: {
+      shipment: {
+        tracking_number: "SB0123456789IN", status: "shipped", created_at: WORKFLOW.started_at,
+        packed_at: WORKFLOW.started_at, shipped_at: WORKFLOW.started_at, delivered_at: null,
+      },
+    },
+  });
+  renderAt(`/workflows/${WORKFLOW.id}`);
+  const shipment = await screen.findByRole("region", { name: "Shipment" });
+  expect(await within(shipment).findByText("SB0123456789IN")).toBeInTheDocument();
+  expect(within(shipment).getByText("Shipped", { selector: ".badge" })).toBeInTheDocument();
+});
+
+test("an order without a parcel says so", async () => {
+  mockApi({
+    [`GET /api/v1/workflows/${WORKFLOW.id}`]: { ...WORKFLOW, steps: [], activity: [], failed_messages: [] },
+    [`GET /api/v1/workflows/${WORKFLOW.id}/shipment`]: { shipment: null },
+  });
+  renderAt(`/workflows/${WORKFLOW.id}`);
+  expect(await screen.findByText("Nothing has been shipped for this order.")).toBeInTheDocument();
+});

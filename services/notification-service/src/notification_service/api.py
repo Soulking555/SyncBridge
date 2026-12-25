@@ -34,6 +34,7 @@ async def notify(body: Notify, service: Service, response: Response) -> Notifica
         body.currency,
         body.reason,
         body.refunded,
+        body.tracking_number,
         accept_or_create_correlation_id(get_correlation_id()),
     )
     if not is_new:

@@ -8,6 +8,45 @@ import { formatDuration, formatTime, statusLabel } from "../format";
 
 const SETTLED = ["completed", "cancelled"];
 
+/** The simulated parcel. It moves after the order is completed, so it is followed separately. */
+function ShipmentSection({ workflowId }: { workflowId: string }) {
+  const shipment = useQuery({
+    queryKey: ["shipment", workflowId],
+    queryFn: () => api.shipment(workflowId),
+    refetchInterval: (query) =>
+      query.state.data?.shipment?.status === "delivered" ? false : 3000,
+  });
+  return (
+    <section aria-labelledby="shipment-heading">
+      <h2 id="shipment-heading">Shipment</h2>
+      <QueryState
+        query={shipment}
+        isEmpty={(data) => data.shipment === null}
+        empty="Nothing has been shipped for this order."
+      >
+        {({ shipment }) =>
+          shipment && (
+            <dl className="facts">
+              <dt>Status</dt>
+              <dd>
+                <StatusBadge status={shipment.status} />
+              </dd>
+              <dt>Tracking number</dt>
+              <dd className="mono">{shipment.tracking_number}</dd>
+              <dt>Packed</dt>
+              <dd>{formatTime(shipment.packed_at)}</dd>
+              <dt>Shipped</dt>
+              <dd>{formatTime(shipment.shipped_at)}</dd>
+              <dt>Delivered</dt>
+              <dd>{formatTime(shipment.delivered_at)}</dd>
+            </dl>
+          )
+        }
+      </QueryState>
+    </section>
+  );
+}
+
 export function WorkflowDetailPage() {
   const { id = "" } = useParams();
   const workflow = useQuery({
@@ -51,6 +90,8 @@ export function WorkflowDetailPage() {
                 be found. Check the payment in the Payment Service before deciding what to do.
               </p>
             )}
+
+            <ShipmentSection workflowId={data.id} />
 
             <h2>Steps</h2>
             <table>

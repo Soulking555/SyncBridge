@@ -126,6 +126,18 @@ Added on the owner's request after M10. A prototype: emails go to a test inbox, 
 
 **Done when:** a confirmed and a cancelled order each produce one email in the test inbox, and an email is sent once the mail server is back.
 
+## M12: Shipping Service (simulated)
+
+Added on the owner's request after M11. A simulation in the style of the Payment Service: no courier is involved.
+
+- A Shipping Service that creates one shipment per confirmed order, with a tracking number
+- The parcel moves on a timer: packed, shipped, delivered (3, 5 and 10 seconds by default)
+- `shipment.shipped` and `shipment.delivered` events go to the Engine through RabbitMQ, saved with each change so none is lost
+- The Engine asks for an email at each of those events: "on its way" with the tracking number, and "delivered"
+- The order page on the dashboard shows where the parcel is, behind the operator sign-in
+
+**Done when:** an order placed on the dashboard is delivered, the customer gets the confirmed, shipped and delivered emails, and the dashboard shows the tracking number.
+
 ## Possible later work
 
-Not planned: stock reservation, live updates, OpenTelemetry tracing, cloud deployment, shipping.
+Not planned: stock reservation, live updates, OpenTelemetry tracing, cloud deployment.

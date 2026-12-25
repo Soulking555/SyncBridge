@@ -74,6 +74,15 @@ export interface WorkflowDetail extends Workflow {
   failed_messages: FailedMessage[];
 }
 
+export interface Shipment {
+  tracking_number: string;
+  status: "preparing" | "packed" | "shipped" | "delivered";
+  created_at: string;
+  packed_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+}
+
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
@@ -186,6 +195,8 @@ export const api = {
   workflows: (params: { status?: string; order_id?: string; cursor?: string | null }) =>
     request<Page<Workflow>>(`/workflows${query(params)}`),
   workflow: (id: string) => request<WorkflowDetail>(`/workflows/${encodeURIComponent(id)}`),
+  shipment: (id: string) =>
+    request<{ shipment: Shipment | null }>(`/workflows/${encodeURIComponent(id)}/shipment`),
   failedMessages: (params: { status?: string; cursor?: string | null }) =>
     request<Page<FailedMessage>>(`/failed-messages${query(params)}`),
   retry: (id: string) =>

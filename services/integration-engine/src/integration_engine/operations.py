@@ -130,6 +130,14 @@ class Operations:
                 "failed_messages": [describe_failure(row) for row in failures],
             }
 
+    async def find_shipment(self, workflow_id: str) -> dict[str, Any] | None:
+        async with self.database.operator_transaction() as repository:
+            workflow = await repository.get_workflow(workflow_id)
+        if workflow is None:
+            raise NotFound
+        shipment = await self.services.find_shipment(str(workflow["order_id"]))
+        return shipment.model_dump() if shipment else None
+
     async def summarize(self, window: timedelta) -> dict[str, Any]:
         since = datetime.now(UTC) - window
         async with self.database.operator_transaction() as repository:

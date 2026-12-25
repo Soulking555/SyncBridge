@@ -24,6 +24,7 @@ TO_SEND = [
         "reason",
         "refunded",
         "attempts",
+        "tracking_number",
         "correlation_id",
     )
 ]

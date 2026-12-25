@@ -12,6 +12,7 @@ QUEUES = {
     "integration.order-created": ["order.created"],
     "integration.payment-events": ["payment.succeeded", "payment.failed"],
     "integration.customer-sync": ["order.confirmed"],
+    "integration.shipping-events": ["shipment.shipped", "shipment.delivered"],
 }
 """Queue to the events it receives."""
 

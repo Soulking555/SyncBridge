@@ -13,8 +13,12 @@ Step = Literal[
     "stock_deducted",
     "order_confirmed",
     "customer_synced",
+    "shipment_requested",
     # After an order is completed or undone:
     "customer_notified",
+    # When the Shipping Service reports that the parcel has moved:
+    "shipment_shipped",
+    "shipment_delivered",
     # To undo an order:
     "payment_refunded",
     "order_cancelled",
@@ -59,11 +63,12 @@ class Notice:
 
     order_id: str
     customer_id: str
-    kind: Literal["order_confirmed", "order_cancelled"]
+    kind: Literal["order_confirmed", "order_cancelled", "order_shipped", "order_delivered"]
     total_minor: int
     currency: str
     reason: str | None = None
     refunded: bool = False
+    tracking_number: str | None = None
 
 
 @dataclass(frozen=True)

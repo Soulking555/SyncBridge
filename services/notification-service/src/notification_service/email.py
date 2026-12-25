@@ -32,6 +32,15 @@ def compose(notification: Notification, name: str, address: str, sender: str) ->
             f"Thank you for your order {reference}. Your payment of {total} was received, "
             "and your order is confirmed."
         )
+    elif notification.kind == "order_shipped":
+        subject = f"Your order {reference} is on its way"
+        text = (
+            f"Good news: your order {reference} has been shipped. "
+            f"Its tracking number is {notification.tracking_number}."
+        )
+    elif notification.kind == "order_delivered":
+        subject = f"Your order {reference} has been delivered"
+        text = f"Your order {reference} has been delivered. We hope you enjoy it."
     else:
         subject = f"Your order {reference} was cancelled"
         because = REASONS.get(notification.reason or "")

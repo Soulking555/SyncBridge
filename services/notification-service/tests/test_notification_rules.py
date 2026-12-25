@@ -88,6 +88,7 @@ def notification(**changes) -> Notification:
         "reason": None,
         "refunded": False,
         "attempts": 1,
+        "tracking_number": None,
     }
     return Notification(**values | changes)
 
@@ -120,3 +121,23 @@ def test_cancellation_email_explains_why(reason, refunded, expected):
 def test_large_amounts_use_indian_grouping():
     message = compose(notification(total_minor=1234567800), "A", "a@example.com", "s@example.com")
     assert "₹1,23,45,678.00" in message.get_content()
+
+
+def test_shipped_email_gives_the_tracking_number():
+    changes = {"kind": "order_shipped", "tracking_number": "SB0123456789IN"}
+    message = compose(notification(**changes), "Asha", "a@example.com", "shop@example.com")
+    assert message["Subject"] == "Your order 3FA85F64 is on its way"
+    assert "SB0123456789IN" in message.get_content()
+
+
+def test_delivered_email():
+    message = compose(
+        notification(kind="order_delivered"), "Asha", "a@example.com", "shop@example.com"
+    )
+    assert message["Subject"] == "Your order 3FA85F64 has been delivered"
+
+
+@pytest.mark.parametrize("number", ["sb123", "SB 123456789", "X" * 33])
+def test_invalid_tracking_number_is_rejected(client, number):
+    body = REQUEST | {"kind": "order_shipped", "tracking_number": number}
+    assert call(client, "POST", "/notifications", json=body).status_code == 422

@@ -279,6 +279,20 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | nginx looks up the Engine's address again every 10 seconds (`resolver` with the address in a variable). Added in M11 | Otherwise a rebuilt Engine container gets a new address and the dashboard answers 502 until it is restarted |
 | Behind the dashboard, failed sign-ins all count for one address, the web server's | Acceptable with one operator. Passing on the browser's address would need the Engine to trust a header |
 
+## ADR-025: Shipping Service (simulated)
+
+**Status:** Accepted, 2026-12-23. Added on the owner's request after M11, as a prototype.
+
+| Decision | Why |
+|---|---|
+| The Engine requests the shipment by REST, as a step after the customer sync and before the confirmation email | The Engine orchestrates (ADR-002), and the step gets its retries, failed messages and dashboard view |
+| The parcel moves on a timer inside the Shipping Service, which reports each move by event (`shipment.shipped`, `shipment.delivered`) | Like a real courier, shipping happens after the order is finished and in its own time. Events let the Engine react without polling |
+| Each change and its event are saved in one transaction, then published (an outbox), as in the Order Service | An event is never lost or sent for a change that did not happen. A crash after publishing sends it again; the Engine ignores repeats |
+| The Engine turns each event into a step (`shipment_shipped`, `shipment_delivered`) that asks for an email | The same retry and operator view as every other step. A failure after the order is completed records a failed message but does not change the order's status |
+| The order is the durable key: one shipment per order | A repeated request creates nothing new |
+| No address, name or courier. The tracking number is made up in the style of a postal one | The owner asked for a simulation; the service needs no personal data |
+| The dashboard asks the Engine, which asks the Shipping Service (`GET /workflows/{id}/shipment`) | The dashboard calls only the Engine, and only after sign-in. The customer's ID is not passed on |
+
 ## ADR-024: Notification Service
 
 **Status:** Accepted, 2026-12-23. Added on the owner's request after M10, as a prototype.

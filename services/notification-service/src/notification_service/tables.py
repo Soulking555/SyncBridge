@@ -35,6 +35,7 @@ notifications = Table(
     Column("currency", CHAR(3), nullable=False),
     Column("reason", String(64)),
     Column("refunded", Boolean, nullable=False),
+    Column("tracking_number", String(32)),
     Column("status", String(16), nullable=False),
     Column("attempts", Integer, nullable=False, server_default=text("0")),
     moment("next_attempt_at", nullable=True),

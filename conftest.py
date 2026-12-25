@@ -19,6 +19,7 @@ SECRETS = [
     "PAYMENTS_DB_PASSWORD",
     "INTEGRATION_DB_PASSWORD",
     "NOTIFICATIONS_DB_PASSWORD",
+    "SHIPPING_DB_PASSWORD",
     "MONGO_ADMIN_PASSWORD",
     "CUSTOMERS_DB_PASSWORD",
     "ORDERS_DB_PASSWORD",
@@ -81,6 +82,10 @@ def env() -> dict[str, str]:
         "DASHBOARD_HOST_PORT": "55173",
         "NOTIFICATION_SERVICE_HOST_PORT": "58006",
         "MAILPIT_HOST_PORT": "58025",
+        "SHIPPING_SERVICE_HOST_PORT": "58007",
+        "PACK_AFTER_SECONDS": "1",
+        "SHIP_AFTER_SECONDS": "1",
+        "DELIVER_AFTER_SECONDS": "2",
         # Shorter than normal, but tok_delayed (15 seconds) is still settled by its webhook.
         "RETRY_DELAYS_SECONDS": "[2, 8, 15]",
         "RECONCILE_AFTER_SECONDS": "20",

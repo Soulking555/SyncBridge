@@ -21,6 +21,7 @@ from integration_engine.operator_schemas import (
     FailedMessagePage,
     OperatorResponse,
     ServicesHealth,
+    ShipmentView,
     SignIn,
     Summary,
     WorkflowDetail,
@@ -181,6 +182,17 @@ async def read_workflow(workflow_id: uuid.UUID, operations: Ops) -> WorkflowDeta
         return WorkflowDetail.model_validate(await operations.get_workflow(str(workflow_id)))
     except NotFound:
         raise AppError(404, "NOT_FOUND", "No such workflow.") from None
+
+
+@router.get("/workflows/{workflow_id}/shipment")
+async def read_shipment(workflow_id: uuid.UUID, operations: Ops) -> ShipmentView:
+    try:
+        shipment = await operations.find_shipment(str(workflow_id))
+    except NotFound:
+        raise AppError(404, "NOT_FOUND", "No such workflow.") from None
+    except ServiceCallFailed:
+        raise AppError(503, "SERVICE_UNAVAILABLE", "The Shipping Service did not answer.") from None
+    return ShipmentView(shipment=shipment)
 
 
 # Failed messages

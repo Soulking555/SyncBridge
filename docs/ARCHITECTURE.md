@@ -72,6 +72,7 @@ flowchart LR
         inventory[Inventory Service]
         payment[Payment Service<br/>simulated]
         notification[Notification Service]
+        shipping[Shipping Service<br/>simulated]
     end
 
     subgraph engine[Integration Engine]
@@ -87,6 +88,7 @@ flowchart LR
     pg2[(PostgreSQL<br/>payments_db)]
     pg3[(PostgreSQL<br/>integration_db)]
     pg4[(PostgreSQL<br/>notifications_db)]
+    pg5[(PostgreSQL<br/>shipping_db)]
 
     client -->|REST| order
     ui -->|REST, session cookie| api
@@ -100,6 +102,8 @@ flowchart LR
     worker -->|REST| order
     worker -->|REST| customer
     worker -->|REST| notification
+    worker -->|REST| shipping
+    shipping -->|shipment.*| mq
     notification -->|look up name and email| customer
     notification -->|SMTP| mail[Mailpit<br/>test inbox]
     payment -->|signed webhook| api
@@ -113,6 +117,7 @@ flowchart LR
     api --- pg3
     worker --- pg3
     notification --- pg4
+    shipping --- pg5
     order -.cache.- redis
     api -.cache.- redis
 ```
@@ -163,6 +168,7 @@ Inside each service: `api` (routes, with `schemas`) → `service` (business rule
 | Payment Service | 8003 | Simulated payments, webhook deliveries | Settles payments; sends and retries webhooks; refunds | Know about stock or customers |
 | Inventory Service | 8004 | Products, prices, stock, stock history | Deducts stock atomically | Know about payments |
 | Notification Service | 8006 | Notifications to send, and whether they were sent | Emails the customer when an order is confirmed or cancelled; retries while the mail server is down (ADR-024) | Store names or email addresses; decide when to send |
+| Shipping Service | 8007 | Simulated shipments and their events | Creates one shipment per order; moves it to packed, shipped and delivered on a timer; publishes `shipment.shipped` and `shipment.delivered` (ADR-025) | Know addresses or customers' details; send emails |
 | Engine API | 8005 | Webhook inbox, operator sessions | Receives webhooks; serves the dashboard | Run workflow steps |
 | Engine Worker | none | Workflow state, activity log, failed messages | Runs steps, retries, compensation and reconciliation | Accept HTTP traffic |
 | Dashboard | 5173 | Nothing | Displays Engine data; places demo orders. Its web server passes `/api` on to the Engine (ADR-023) | Call any service except the Engine |
@@ -174,7 +180,7 @@ Inside each service: `api` (routes, with `schemas`) → `service` (business rule
 | RabbitMQ | Durable event delivery, delayed retries, dead-letter queue |
 | Redis | Customer and product lookup cache in Order Service (60 s), dashboard summary cache (5 s), sign-in attempt counters. Losing Redis loses no business data |
 | MongoDB | One server with separate databases and users for orders and customers |
-| PostgreSQL | One server with separate databases and users for inventory, payments, integration and notifications |
+| PostgreSQL | One server with separate databases and users for inventory, payments, integration, notifications and shipping |
 | Mailpit | Test inbox: receives every email by SMTP and shows it at port 8025. Delivers nothing to real addresses |
 
 ## 6. Integration workflow
@@ -241,7 +247,9 @@ Exchange: `syncbridge.events` (topic, durable).
 | `order.created` | Order Service | `integration.order-created` | Start workflow, request payment |
 | `payment.succeeded` | Engine API | `integration.payment-events` | Deduct stock, confirm order |
 | `payment.failed` | Engine API | `integration.payment-events` | Cancel order |
-| `order.confirmed` | Engine Worker | `integration.customer-sync` | Sync customer |
+| `order.confirmed` | Engine Worker | `integration.customer-sync` | Sync customer, request shipment, email the customer |
+| `shipment.shipped` | Shipping Service | `integration.shipping-events` | Email the customer that the order is on its way |
+| `shipment.delivered` | Shipping Service | `integration.shipping-events` | Email the customer that it was delivered |
 
 Each queue sends a message that cannot be processed to `integration.dead-letter`.
 

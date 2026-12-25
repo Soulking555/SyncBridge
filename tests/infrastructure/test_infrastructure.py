@@ -46,6 +46,7 @@ def test_all_services_are_healthy(stack):
         "dashboard": "healthy",
         "mailpit": "healthy",
         "notification-service": "healthy",
+        "shipping-service": "healthy",
     }
 
 

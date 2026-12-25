@@ -86,6 +86,20 @@ class WorkflowDetail(WorkflowItem):
     failed_messages: list[FailedMessageItem]
 
 
+class ShipmentItem(BaseModel):
+    tracking_number: str
+    status: str
+    created_at: datetime
+    packed_at: datetime | None
+    shipped_at: datetime | None
+    delivered_at: datetime | None
+
+
+class ShipmentView(BaseModel):
+    shipment: ShipmentItem | None
+    """None until the order is confirmed and the parcel is on its way."""
+
+
 class Summary(BaseModel):
     window: str
     total: int

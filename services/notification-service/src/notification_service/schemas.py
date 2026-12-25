@@ -21,6 +21,7 @@ class Notify(BaseModel):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     reason: Annotated[str | None, Field(max_length=64, pattern=r"^[a-z_]+$")] = None
     refunded: bool = False
+    tracking_number: Annotated[str | None, Field(pattern=r"^[A-Z0-9]{4,32}$")] = None
 
 
 class NotificationResponse(BaseModel):

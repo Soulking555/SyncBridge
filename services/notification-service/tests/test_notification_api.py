@@ -245,6 +245,16 @@ def test_each_kind_is_sent_once_per_order(api, mail):
     assert len(mail.messages) == 2
 
 
+def test_shipping_emails_are_sent_once_each(api, mail):
+    order_id = str(uuid.uuid4())
+    notify(api, "order_shipped", order_id=order_id, tracking_number="SB0123456789IN")
+    notify(api, "order_delivered", order_id=order_id)
+    notify(api, "order_shipped", order_id=order_id, tracking_number="SB0123456789IN")
+    items = wait_until(lambda: len(settled(api, order_id)) == 2 and settled(api, order_id))
+    assert {item["kind"] for item in items} == {"order_shipped", "order_delivered"}
+    assert sorted(m["Subject"].split()[-1] for m in mail.messages) == ["delivered", "way"]
+
+
 def test_email_is_retried_until_the_mail_server_accepts_it(api, mail):
     mail.refusing = True
     order_id = notify(api).json()["order_id"]

@@ -50,6 +50,11 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Retry of a failed message, which resumes its order. Orders that need a person are marked `needs_manual_review`.
   - Demo endpoints that list choices and place an order through the Order Service.
   - New settings `OPERATOR_PASSWORD` and `SESSION_SECRET`; run `uv run python scripts/create_env.py` to add them to `.env`.
+- 2026-12-23: M12 Shipping Service (simulated):
+  - A confirmed order gets a shipment with a tracking number. The parcel is packed, shipped and delivered on a timer (3, 5 and 10 seconds by default).
+  - `shipment.shipped` and `shipment.delivered` events go to the Engine through RabbitMQ; the customer is emailed at each one.
+  - The order page on the dashboard shows the shipment, behind the operator sign-in.
+  - New settings `SHIPPING_DB_PASSWORD` and `SHIPPING_SERVICE_HOST_PORT`; run `uv run python scripts/create_env.py` to add them to `.env` (ADR-025).
 - 2026-12-23: M11 Notification Service:
   - Customers are emailed when an order is confirmed or cancelled, and told if the payment was refunded. One email per order and kind; retried while the mail server is down.
   - The Engine asks for the email as the last step of each order (`customer_notified`).

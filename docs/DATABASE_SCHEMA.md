@@ -227,7 +227,7 @@ Current state of each step.
 
 Primary key: `(workflow_id, step)`.
 
-Steps: `payment_requested`, `payment_settled`, `order_marked_paid`, `stock_deducted`, `order_confirmed`, `customer_synced`, `customer_notified`. Compensation: `payment_refunded`, `order_cancelled`, then `customer_notified`.
+Steps: `payment_requested`, `payment_settled`, `order_marked_paid`, `stock_deducted`, `order_confirmed`, `customer_synced`, `shipment_requested`, `customer_notified`; later, as the parcel moves, `shipment_shipped` and `shipment_delivered`. Compensation: `payment_refunded`, `order_cancelled`, then `customer_notified`.
 
 ### `activity_log`
 
@@ -286,11 +286,12 @@ Added in M11. Created by `infra/postgres/add-databases.sh`, which runs at every 
 |---|---|---|
 | `id` | uuid | Primary key; also the email's `Message-ID` |
 | `order_id`, `customer_id` | uuid | Required. Unique together with `kind`: one email per order and kind |
-| `kind` | varchar(32) | `order_confirmed` or `order_cancelled` |
+| `kind` | varchar(32) | `order_confirmed`, `order_cancelled`, `order_shipped` or `order_delivered` |
 | `total_minor` | bigint | Paise |
 | `currency` | char(3) | Required |
 | `reason` | varchar(64) | Why an order was cancelled, such as `payment_declined` |
 | `refunded` | boolean | Whether the payment was given back |
+| `tracking_number` | varchar(32) | For `order_shipped`. Added in M12 |
 | `status` | varchar(16) | `pending`, `sent`, `exhausted` |
 | `attempts` | integer | Default 0 |
 | `next_attempt_at` | timestamptz | Null when finished. Moved ahead while sending, so no other copy sends it |
@@ -299,3 +300,37 @@ Added in M11. Created by `infra/postgres/add-databases.sh`, which runs at every 
 | `created_at`, `sent_at` | timestamptz | `sent_at` may be null |
 
 Index: partial on `next_attempt_at` where `status = 'pending'`. No name or email address is stored: they are read from the Customer Service when the email is written.
+
+## shipping_db (PostgreSQL)
+
+Added in M12. Created by `infra/postgres/add-databases.sh`, like `notifications_db`.
+
+### `shipments`
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `order_id` | uuid | Unique: one shipment per order |
+| `customer_id` | uuid | Required |
+| `tracking_number` | varchar(16) | Unique, such as `SB0123456789IN` |
+| `status` | varchar(16) | `preparing`, `packed`, `shipped`, `delivered` |
+| `next_change_at` | timestamptz | When the simulation moves it on; null once delivered |
+| `correlation_id` | uuid | Required |
+| `created_at`, `updated_at` | timestamptz | Required |
+| `packed_at`, `shipped_at`, `delivered_at` | timestamptz | Set as the parcel moves |
+
+Index: partial on `next_change_at` where `status != 'delivered'`. No address or name is stored.
+
+### `shipment_events`
+
+The outbox: each event is saved in the same transaction as the change it reports, and published afterwards.
+
+| Column | Type | Rules |
+|---|---|---|
+| `event_id` | uuid | Primary key |
+| `shipment_id` | uuid | References `shipments` |
+| `payload` | jsonb | The whole event |
+| `created_at` | timestamptz | Required |
+| `published_at` | timestamptz | Null until RabbitMQ has stored it |
+
+Index: partial on `created_at` where `published_at is null`.

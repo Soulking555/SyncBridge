@@ -34,6 +34,14 @@ class OrderCreated(BaseModel):
     payment_token: str
 
 
+class ShipmentMoved(BaseModel):
+    """Data of shipment.shipped and shipment.delivered."""
+
+    shipment_id: UUID
+    order_id: UUID
+    tracking_number: str
+
+
 class OrderConfirmed(BaseModel):
     order_id: UUID
     total_minor: int

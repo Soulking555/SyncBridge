@@ -59,6 +59,7 @@ async def run_worker(
         payment=settings.payment_service_url,
         inventory=settings.inventory_service_url,
         notification=settings.notification_service_url,
+        shipping=settings.shipping_service_url,
     )
     rabbitmq_url = settings.rabbitmq_url.get_secret_value()
     publisher = RabbitPublisher(rabbitmq_url, declare_queues)

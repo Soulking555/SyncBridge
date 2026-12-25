@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-Kind = Literal["order_confirmed", "order_cancelled"]
+Kind = Literal["order_confirmed", "order_cancelled", "order_shipped", "order_delivered"]
 Status = Literal["pending", "sent", "exhausted"]
 
 
@@ -22,6 +22,7 @@ class Notification:
     reason: str | None
     refunded: bool
     attempts: int
+    tracking_number: str | None = None
     correlation_id: str | None = None
 
 
@@ -42,6 +43,7 @@ class Record:
     created_at: datetime
     sent_at: datetime | None
     next_attempt_at: datetime | None = None
+    tracking_number: str | None = None
 
 
 @dataclass(frozen=True)

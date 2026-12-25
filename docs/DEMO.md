@@ -23,8 +23,11 @@ Open <http://localhost:5173> and sign in as `operator` with `OPERATOR_PASSWORD` 
 
 ![Demo order completed](images/demo-order.jpg)
 
-3. Press **Follow this order**. Each step is listed: payment requested, payment settled, order marked paid, stock deducted, order confirmed, customer synced, customer notified.
-4. Open the test inbox at <http://localhost:8025>. Asha's confirmation email is there. A declined or cancelled order sends an email too.
+3. Press **Follow this order**. Each step is listed: payment requested, payment settled, order marked paid, stock deducted, order confirmed, customer synced, shipment requested, customer notified.
+4. Watch the **Shipment** section: within about 20 seconds the parcel is packed, shipped and delivered, and two more steps appear.
+5. Open the test inbox at <http://localhost:8025>. Asha has three emails: confirmed, on its way (with the tracking number) and delivered. A declined or cancelled order sends an email too.
+
+![The order page with its shipment](images/order-shipment.jpg)
 
 ![Emails in the test inbox](images/test-inbox.jpg)
 

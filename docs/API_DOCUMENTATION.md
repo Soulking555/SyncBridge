@@ -268,11 +268,46 @@ POST /notifications
 }
 ```
 
-- `kind` is `order_confirmed` or `order_cancelled`. `reason` and `refunded` are only used for a cancellation.
+- `kind` is `order_confirmed`, `order_cancelled`, `order_shipped` or `order_delivered`. `reason` and `refunded` are only used for a cancellation, `tracking_number` only for `order_shipped`.
 - Order and kind together are the idempotency key. Asking again returns `200` with the first notification, and sends nothing more.
 - The email is sent in the background, within about a second. If the mail server or the Customer Service does not answer, it is tried again after 5 s, 30 s, 2 min and 10 min, then given up (`exhausted`). An unknown customer is given up at once.
 - `status` is `pending`, `sent` or `exhausted`.
 - Unknown fields, such as an email address, are refused with `422`.
+
+## Shipping Service (simulated)
+
+Added in M12. Port 8007.
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/shipments` | integration-engine | Create the order's shipment; returns `202` |
+| GET | `/shipments?order_id=` | integration-engine | The order's shipment, if any |
+| GET | `/shipments/{id}` | integration-engine | One shipment; `404 SHIPMENT_NOT_FOUND` if unknown |
+
+```json
+POST /shipments
+{ "order_id": "uuid", "customer_id": "uuid" }
+```
+
+```json
+202 Accepted
+{
+  "id": "uuid",
+  "order_id": "uuid",
+  "customer_id": "uuid",
+  "tracking_number": "SB0123456789IN",
+  "status": "preparing",
+  "created_at": "2026-12-23T10:00:00Z",
+  "packed_at": null,
+  "shipped_at": null,
+  "delivered_at": null
+}
+```
+
+- The order is the idempotency key. Asking again returns `200` with the same shipment.
+- The parcel then moves on its own: packed after `PACK_AFTER_SECONDS` (3), shipped after `SHIP_AFTER_SECONDS` (5) more, delivered after `DELIVER_AFTER_SECONDS` (10) more.
+- When it is shipped and when it is delivered, the service publishes `shipment.shipped` or `shipment.delivered`, with `shipment_id`, `order_id` and `tracking_number`. While RabbitMQ is down, events wait in the database.
+- No address is taken. Unknown fields are refused with `422`.
 
 ## Payment webhook
 
@@ -317,6 +352,7 @@ The cookie `syncbridge_session` lasts 60 minutes. It is `HttpOnly` and `SameSite
 | GET | `/monitoring/services` | Health of every service and RabbitMQ |
 | GET | `/workflows` | List; filter by `status`, `order_id` |
 | GET | `/workflows/{id}` | Workflow, steps and activity log |
+| GET | `/workflows/{id}/shipment` | Where the order's parcel is, from the Shipping Service: `{"shipment": null}` before it is shipped; `503` if that service does not answer |
 | GET | `/failed-messages` | List; filter by `status` |
 | POST | `/failed-messages/{id}/retry` | Return the message to its queue; `409` if already retried |
 | GET | `/demo/options` | Customers, products and test tokens for the demo form |

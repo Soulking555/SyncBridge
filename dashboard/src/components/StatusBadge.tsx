@@ -5,6 +5,7 @@ const TONES: Record<string, string> = {
   succeeded: "good",
   up: "good",
   retried: "good",
+  delivered: "good",
   failed: "bad",
   down: "bad",
   open: "bad",

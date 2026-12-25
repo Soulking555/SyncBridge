@@ -27,13 +27,14 @@ from integration_engine.models import (
     TemporaryFailure,
     Workflow,
 )
-from integration_engine.schemas import OrderConfirmed, OrderCreated, PaymentResult
+from integration_engine.schemas import OrderConfirmed, OrderCreated, PaymentResult, ShipmentMoved
 
 SOURCE = "integration-engine"
 ASKED_PAYMENT = "integration-engine-reconciliation"
 """Source of a payment result whose webhook never arrived, so that the Engine asked for it."""
 
 UNDO_STEPS: set[Step] = {"payment_refunded", "order_cancelled"}
+SHIPPING_STEPS: set[Step] = {"shipment_shipped", "shipment_delivered"}
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ class Services(Protocol):
         self, customer_id: str, order_id: str, total_minor: int, currency: str, confirmed_at: str
     ) -> None: ...
     async def notify_customer(self, notice: Notice) -> None: ...
+    async def request_shipment(self, order_id: str, customer_id: str) -> None: ...
 
 
 class StepNotNeeded(Exception):
@@ -72,6 +74,9 @@ def needs(workflow: Workflow, step: Step) -> bool:
     """A duplicate message may find that another one has already moved the order on."""
     if step in UNDO_STEPS:
         return workflow.status == "compensating"
+    if step in SHIPPING_STEPS:
+        # The parcel moves on its own, after the order is finished.
+        return workflow.status not in ("compensating", "cancelled")
     if step == "customer_notified":
         # The last step on both paths: after the customer sync, or after cancelling.
         return is_active(workflow) or workflow.status in ("compensating", "completed")
@@ -126,6 +131,9 @@ class OrderWorkflow:
                 case "order.confirmed":
                     confirmed = OrderConfirmed.model_validate(event.data)
                     await self._sync_customer(confirmed, is_last_attempt)
+                case "shipment.shipped" | "shipment.delivered":
+                    moved = ShipmentMoved.model_validate(event.data)
+                    await self._tell_about_parcel(moved, event.event_type, is_last_attempt)
                 case _:
                     raise CannotProcess("Unknown event type")
         except ValidationError:
@@ -326,6 +334,15 @@ class OrderWorkflow:
                 is_last_attempt,
             )
 
+        if done.get("shipment_requested") != "succeeded":
+            await self._run(
+                workflow,
+                "shipment_requested",
+                "shipping-service",
+                lambda: self.services.request_shipment(order_id, workflow.customer_id),
+                is_last_attempt,
+            )
+
         async def complete(repository: Any, _: None, now: datetime) -> None:
             await repository.change(workflow.id, now, status="completed", finished_at=now)
 
@@ -340,6 +357,36 @@ class OrderWorkflow:
             is_last_attempt,
             complete,
         )
+
+    async def _tell_about_parcel(
+        self, moved: ShipmentMoved, event_type: str, is_last_attempt: bool
+    ) -> None:
+        order_id = str(moved.order_id)
+        async with self.database.transaction() as repository:
+            workflow = await repository.lock(order_id)
+            done = await repository.get_steps(workflow.id) if workflow else {}
+        if workflow is None:
+            raise CannotProcess("The order is not known")
+        stage = event_type.removeprefix("shipment.")
+        step: Step = "shipment_shipped" if stage == "shipped" else "shipment_delivered"
+        if done.get(step) == "succeeded":
+            log_repeat(workflow, event_type)
+            return
+
+        async def notify() -> None:
+            order = await self.services.get_order(order_id)
+            await self.services.notify_customer(
+                Notice(
+                    order_id,
+                    workflow.customer_id,
+                    "order_shipped" if stage == "shipped" else "order_delivered",
+                    order.total_minor,
+                    order.currency,
+                    tracking_number=moved.tracking_number,
+                )
+            )
+
+        await self._run(workflow, step, "notification-service", notify, is_last_attempt)
 
     async def _run[T](
         self,

@@ -85,7 +85,7 @@ def test_order_placed_from_the_dashboard_completes_within_5_seconds(operator, se
     assert time.monotonic() - started < 5
     detail = operator.get(f"{API}/workflows/{workflow(operator, order_id)['id']}").json()
     assert {step["status"] for step in detail["steps"]} == {"succeeded"}
-    assert len(detail["steps"]) == 7
+    assert len(detail["steps"]) == 8
 
 
 def emails_about(order_id: str) -> list[dict]:
@@ -99,11 +99,35 @@ def test_customer_is_emailed_when_the_order_is_confirmed_or_cancelled(operator, 
     confirmed, declined = place(operator, "tok_success"), place(operator, "tok_declined")
     wait_until(lambda: status(operator, confirmed) == "completed")
     wait_until(lambda: status(operator, declined) == "cancelled")
-    [email] = wait_until(lambda: emails_about(confirmed))
+    email = wait_until(lambda: emails_about(confirmed))[-1]  # Before any shipping emails.
     assert email["To"][0]["Address"] == SEED_CUSTOMERS[0]["email"]
     assert email["Subject"].endswith("is confirmed")
     [email] = wait_until(lambda: emails_about(declined))
     assert email["Subject"].endswith("was cancelled")
+
+
+def test_parcel_is_delivered_and_the_customer_told_at_each_stage(operator, seeded):
+    """The test stack moves parcels on after 1, 1 and 2 seconds."""
+    order_id = place(operator, "tok_success")
+    wait_until(lambda: status(operator, order_id) == "completed")
+    path = f"{API}/workflows/{workflow(operator, order_id)['id']}/shipment"
+
+    def delivered():
+        shipment = operator.get(path).json()["shipment"]
+        return shipment if shipment and shipment["status"] == "delivered" else None
+
+    shipment = wait_until(delivered, timeout=30)
+    subjects = wait_until(lambda: len(found := emails_about(order_id)) == 3 and found, timeout=30)
+    assert sorted(email["Subject"].split(" ", 3)[-1] for email in subjects) == [
+        "has been delivered",
+        "is confirmed",
+        "is on its way",
+    ]
+    [shipped] = [email for email in subjects if email["Subject"].endswith("on its way")]
+    assert shipment["tracking_number"] in shipped["Snippet"]
+    detail = operator.get(f"{API}/workflows/{workflow(operator, order_id)['id']}").json()
+    steps = {step["step"]: step["status"] for step in detail["steps"]}
+    assert steps["shipment_shipped"] == steps["shipment_delivered"] == "succeeded"
 
 
 def test_failed_order_is_retried_from_the_dashboard(stack, operator, seeded):
@@ -135,6 +159,7 @@ def test_every_program_runs_without_administrator_rights(stack):
         "dashboard",
         "notification-service",
         "mailpit",
+        "shipping-service",
     )
     for program in programs:
         user = run_compose(stack, "exec", "-T", program, "id", "-u").stdout.strip()

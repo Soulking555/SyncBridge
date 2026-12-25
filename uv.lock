@@ -14,6 +14,7 @@ members = [
     "notification-service",
     "order-service",
     "payment-service",
+    "shipping-service",
     "syncbridge",
     "syncbridge-common",
 ]
@@ -788,6 +789,21 @@ wheels = [
 ]
 
 [[package]]
+name = "shipping-service"
+version = "0.1.0"
+source = { editable = "services/shipping-service" }
+dependencies = [
+    { name = "syncbridge-common", extra = ["postgres", "rabbitmq"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "syncbridge-common", extras = ["postgres", "rabbitmq"], editable = "libs/syncbridge-common" },
+    { name = "uvicorn" },
+]
+
+[[package]]
 name = "sqlalchemy"
 version = "2.1.10"
 source = { registry = "https://pypi.org/simple" }
@@ -907,6 +923,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "shipping-service" },
     { name = "syncbridge-common" },
 ]
 
@@ -924,6 +941,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "shipping-service", editable = "services/shipping-service" },
     { name = "syncbridge-common", editable = "libs/syncbridge-common" },
 ]
 
