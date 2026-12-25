@@ -10,6 +10,7 @@ from syncbridge_common.context import CORRELATION_ID_HEADER, get_correlation_id
 from integration_engine.models import (
     InsufficientStock,
     NewPayment,
+    Notice,
     OrderDetails,
     OrderRefused,
     PaymentState,
@@ -82,7 +83,13 @@ class ProductList(BaseModel):
 
 class ServiceClients:
     def __init__(
-        self, http: httpx2.AsyncClient, order: str, customer: str, payment: str, inventory: str
+        self,
+        http: httpx2.AsyncClient,
+        order: str,
+        customer: str,
+        payment: str,
+        inventory: str,
+        notification: str,
     ) -> None:
         self.http = http
         self.health_urls = {
@@ -90,11 +97,13 @@ class ServiceClients:
             "customer-service": f"{customer}/health/ready",
             "payment-service": f"{payment}/health/ready",
             "inventory-service": f"{inventory}/health/ready",
+            "notification-service": f"{notification}/health/ready",
         }
         self.order_url = f"{order}/api/v1"
         self.customer_url = f"{customer}/api/v1"
         self.payment_url = f"{payment}/api/v1"
         self.inventory_url = f"{inventory}/api/v1"
+        self.notification_url = f"{notification}/api/v1"
 
     async def request_payment(self, payment: NewPayment) -> str:
         """Return the payment's ID."""
@@ -148,6 +157,19 @@ class ServiceClients:
         url = f"{self.customer_url}/customers/{customer_id}/orders/{order_id}"
         body = {"total_minor": total_minor, "currency": currency, "confirmed_at": confirmed_at}
         await self._send("PUT", url, body)
+
+    async def notify_customer(self, notice: Notice) -> None:
+        """The Notification Service sends one email per order and kind, however often asked."""
+        body: dict[str, object] = {
+            "order_id": notice.order_id,
+            "customer_id": notice.customer_id,
+            "kind": notice.kind,
+            "total_minor": notice.total_minor,
+            "currency": notice.currency,
+        }
+        if notice.kind == "order_cancelled":
+            body |= {"reason": notice.reason, "refunded": notice.refunded}
+        await self._send("POST", f"{self.notification_url}/notifications", body)
 
     async def is_ready(self, service: str) -> bool:
         try:

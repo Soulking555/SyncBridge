@@ -11,6 +11,7 @@ members = [
     "customer-service",
     "integration-engine",
     "inventory-service",
+    "notification-service",
     "order-service",
     "payment-service",
     "syncbridge",
@@ -456,6 +457,23 @@ wheels = [
 ]
 
 [[package]]
+name = "notification-service"
+version = "0.1.0"
+source = { editable = "services/notification-service" }
+dependencies = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extra = ["postgres"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx2" },
+    { name = "syncbridge-common", extras = ["postgres"], editable = "libs/syncbridge-common" },
+    { name = "uvicorn" },
+]
+
+[[package]]
 name = "opentelemetry-api"
 version = "1.46.2"
 source = { registry = "https://pypi.org/simple" }
@@ -883,6 +901,7 @@ dev = [
     { name = "httpx2" },
     { name = "integration-engine" },
     { name = "inventory-service" },
+    { name = "notification-service" },
     { name = "order-service" },
     { name = "payment-service" },
     { name = "pytest" },
@@ -899,6 +918,7 @@ dev = [
     { name = "httpx2" },
     { name = "integration-engine", editable = "services/integration-engine" },
     { name = "inventory-service", editable = "services/inventory-service" },
+    { name = "notification-service", editable = "services/notification-service" },
     { name = "order-service", editable = "services/order-service" },
     { name = "payment-service", editable = "services/payment-service" },
     { name = "pytest" },

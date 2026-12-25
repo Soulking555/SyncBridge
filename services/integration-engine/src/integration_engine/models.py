@@ -13,6 +13,8 @@ Step = Literal[
     "stock_deducted",
     "order_confirmed",
     "customer_synced",
+    # After an order is completed or undone:
+    "customer_notified",
     # To undo an order:
     "payment_refunded",
     "order_cancelled",
@@ -49,6 +51,19 @@ class OrderDetails:
     total_minor: int
     currency: str
     updated_at: str
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Asks the Notification Service to email the customer. IDs and amounts only."""
+
+    order_id: str
+    customer_id: str
+    kind: Literal["order_confirmed", "order_cancelled"]
+    total_minor: int
+    currency: str
+    reason: str | None = None
+    refunded: bool = False
 
 
 @dataclass(frozen=True)

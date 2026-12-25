@@ -304,6 +304,23 @@ The last milestone added no new features. It checked that everything works toget
 4. **Demo.** A script adds three made-up customers and five products. [DEMO.md](DEMO.md) is a 5-minute walk through the dashboard, with screenshots.
 5. **A fresh copy.** The project was downloaded again from GitHub into an empty folder and started by following only the README.
 
+## Step 12: Emails to customers (Milestone 11)
+
+After the ten planned milestones, a **Notification Service** was added. It emails the customer when their order is confirmed or cancelled, and says whether their money was given back.
+
+It is a simulation: the emails go to **Mailpit**, a test inbox that runs in Docker like everything else. Open <http://localhost:8025> to read them. Nothing reaches a real email address. Nothing needs to be installed besides Docker.
+
+How it fits in:
+
+1. Sending the email is the **last step** of every order, done by the Integration Engine like all the others. So it is retried, shows up on the dashboard, and can be retried by the operator.
+2. The Notification Service writes the request down first, then sends the email in the background. If the mail server is down, the email waits and is tried again, while the order carries on.
+3. It sends **one email per order and kind**, however often it is asked.
+4. It never stores the customer's name or email address. It looks them up from the Customer Service when it writes the email.
+
+**How we checked it:** 30 new tests. On the real system: an order that went through and one with a declined payment each produced one email. Then the test inbox was switched off, an order placed, and the inbox switched on again: the email arrived once, on the third try, and the order was never held up.
+
+**Using a real email provider later** means filling in its SMTP details in `.env` (see ADR-024). No code changes.
+
 ## Problems we met, and how we solved them
 
 | Problem | Solution |
@@ -317,10 +334,12 @@ The last milestone added no new features. It checked that everything works toget
 | The new service needed new keys, but the password file already existed | The script now adds only what is missing and never changes what is there |
 | In a browser set to dark mode, the dashboard's form fields had light grey text on white | Told the browser the page is always light |
 | Breaking a service to test a failure takes about three minutes, because of the waits between tries | Kept the real waits for the demo; the tests use shorter ones |
+| The database server only creates databases the very first time it starts, so an existing installation would never get the new one | A small setup step now adds missing databases at every start |
+| After the Engine was rebuilt, the dashboard said "The Engine answered 502" | The dashboard's web server kept the Engine's old address. It now looks the address up again every 10 seconds |
 
 ## What comes next
 
-All ten planned milestones are built. Ideas for later are listed in [ROADMAP.md](../ROADMAP.md).
+All ten planned milestones and the Notification Service are built. Ideas for later are listed in [ROADMAP.md](../ROADMAP.md).
 
 ## Try it yourself
 

@@ -44,6 +44,8 @@ def test_all_services_are_healthy(stack):
         "engine-api": "healthy",
         "engine-worker": "healthy",
         "dashboard": "healthy",
+        "mailpit": "healthy",
+        "notification-service": "healthy",
     }
 
 

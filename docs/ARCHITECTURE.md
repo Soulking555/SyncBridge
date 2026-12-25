@@ -71,6 +71,7 @@ flowchart LR
         customer[Customer Service]
         inventory[Inventory Service]
         payment[Payment Service<br/>simulated]
+        notification[Notification Service]
     end
 
     subgraph engine[Integration Engine]
@@ -85,6 +86,7 @@ flowchart LR
     pg1[(PostgreSQL<br/>inventory_db)]
     pg2[(PostgreSQL<br/>payments_db)]
     pg3[(PostgreSQL<br/>integration_db)]
+    pg4[(PostgreSQL<br/>notifications_db)]
 
     client -->|REST| order
     ui -->|REST, session cookie| api
@@ -97,6 +99,9 @@ flowchart LR
     worker -->|REST| inventory
     worker -->|REST| order
     worker -->|REST| customer
+    worker -->|REST| notification
+    notification -->|look up name and email| customer
+    notification -->|SMTP| mail[Mailpit<br/>test inbox]
     payment -->|signed webhook| api
     api -->|payment.*| mq
     worker -->|order.confirmed| mq
@@ -107,6 +112,7 @@ flowchart LR
     payment --- pg2
     api --- pg3
     worker --- pg3
+    notification --- pg4
     order -.cache.- redis
     api -.cache.- redis
 ```
@@ -156,6 +162,7 @@ Inside each service: `api` (routes, with `schemas`) → `service` (business rule
 | Customer Service | 8002 | Customer profiles, per-customer order summaries | Manages customers; receives order summaries | Read orders itself |
 | Payment Service | 8003 | Simulated payments, webhook deliveries | Settles payments; sends and retries webhooks; refunds | Know about stock or customers |
 | Inventory Service | 8004 | Products, prices, stock, stock history | Deducts stock atomically | Know about payments |
+| Notification Service | 8006 | Notifications to send, and whether they were sent | Emails the customer when an order is confirmed or cancelled; retries while the mail server is down (ADR-024) | Store names or email addresses; decide when to send |
 | Engine API | 8005 | Webhook inbox, operator sessions | Receives webhooks; serves the dashboard | Run workflow steps |
 | Engine Worker | none | Workflow state, activity log, failed messages | Runs steps, retries, compensation and reconciliation | Accept HTTP traffic |
 | Dashboard | 5173 | Nothing | Displays Engine data; places demo orders. Its web server passes `/api` on to the Engine (ADR-023) | Call any service except the Engine |
@@ -167,7 +174,8 @@ Inside each service: `api` (routes, with `schemas`) → `service` (business rule
 | RabbitMQ | Durable event delivery, delayed retries, dead-letter queue |
 | Redis | Customer and product lookup cache in Order Service (60 s), dashboard summary cache (5 s), sign-in attempt counters. Losing Redis loses no business data |
 | MongoDB | One server with separate databases and users for orders and customers |
-| PostgreSQL | One server with separate databases and users for inventory, payments and integration |
+| PostgreSQL | One server with separate databases and users for inventory, payments, integration and notifications |
+| Mailpit | Test inbox: receives every email by SMTP and shows it at port 8025. Delivers nothing to real addresses |
 
 ## 6. Integration workflow
 

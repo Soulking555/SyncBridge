@@ -1,6 +1,6 @@
 # Testing Strategy
 
-Status: **approved**. M1 to M10 tests exist; each later milestone adds its own.
+Status: **approved**. M1 to M11 tests exist; each later milestone adds its own.
 
 ## Approach
 

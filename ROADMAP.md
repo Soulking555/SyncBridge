@@ -114,6 +114,18 @@ Until M7, declined or out-of-stock orders stop and are recorded, but are not can
 
 **Done when:** a fresh clone runs by following only the README; measured results are published, including any missed targets.
 
+## M11: Notification Service
+
+Added on the owner's request after M10. A prototype: emails go to a test inbox, never to real addresses.
+
+- A Notification Service that emails the customer when an order is confirmed or cancelled, and says whether the payment was refunded
+- The Engine asks for each email as the last step of an order, so retries, failed messages and operator retry work as for every other step
+- One email per order and kind, however often it is asked for; retries while the mail server is down
+- Mailpit, a test inbox in Docker, shows every email at <http://localhost:8025>
+- A real email provider is a matter of settings (SMTP), not code
+
+**Done when:** a confirmed and a cancelled order each produce one email in the test inbox, and an email is sent once the mail server is back.
+
 ## Possible later work
 
-Not planned: stock reservation, live updates, OpenTelemetry tracing, cloud deployment, shipping and notification services.
+Not planned: stock reservation, live updates, OpenTelemetry tracing, cloud deployment, shipping.

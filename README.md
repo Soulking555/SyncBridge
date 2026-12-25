@@ -4,7 +4,7 @@
 
 SyncBridge connects independent order, customer, payment and inventory systems. When an order is placed, a central Integration Engine takes it through payment, stock and customer synchronization, recovers from failures, and shows each step on a monitoring dashboard.
 
-> **Status: all 10 milestones built.** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. A signed-in operator can follow every order, retry what failed and place demo orders on the dashboard at <http://localhost:5173>. See [TASKS.md](TASKS.md).
+> **Status: all 10 planned milestones built, plus M11 (Notification Service).** All five services work together: an order placed in Postman is paid, taken from stock, confirmed and added to the customer's totals. A declined or out-of-stock order is refunded and cancelled, temporary failures are retried, and lost payment results are recovered. A signed-in operator can follow every order, retry what failed and place demo orders on the dashboard at <http://localhost:5173>. See [TASKS.md](TASKS.md).
 
 ![The dashboard after an order was placed](docs/images/demo-order.jpg)
 
@@ -55,7 +55,7 @@ uv run python scripts/create_env.py
 docker compose up -d --build --wait
 ```
 
-The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8001/docs> (orders), <http://localhost:8003/docs> (payments), <http://localhost:8002/docs> (customers), <http://localhost:8004/docs> (inventory) and <http://localhost:8005/docs> (Integration Engine).
+The second command creates `.env` with random passwords. Running it again after an update adds only the new settings. The third starts the databases, RabbitMQ, Redis and the services built so far. Their API pages are at <http://localhost:8001/docs> (orders), <http://localhost:8003/docs> (payments), <http://localhost:8002/docs> (customers), <http://localhost:8004/docs> (inventory), <http://localhost:8005/docs> (Integration Engine) and <http://localhost:8006/docs> (notifications).
 
 The dashboard is at <http://localhost:5173>. Sign in as `operator` with `OPERATOR_PASSWORD` from `.env`. To add demo customers and products, run:
 
@@ -64,6 +64,8 @@ uv run python scripts/seed_demo.py
 ```
 
 Then follow the [demo script](docs/DEMO.md).
+
+Customers are emailed when their order is confirmed or cancelled. The emails go to a test inbox, Mailpit, at <http://localhost:8025>; nothing is sent to real addresses.
 
 PostgreSQL uses port 5433 and MongoDB 27018, so that they do not clash with local installations. If another port is in use, change it in `.env`.
 

@@ -50,6 +50,12 @@ Notable changes to SyncBridge. The format follows [Keep a Changelog](https://kee
   - Retry of a failed message, which resumes its order. Orders that need a person are marked `needs_manual_review`.
   - Demo endpoints that list choices and place an order through the Order Service.
   - New settings `OPERATOR_PASSWORD` and `SESSION_SECRET`; run `uv run python scripts/create_env.py` to add them to `.env`.
+- 2026-12-23: M11 Notification Service:
+  - Customers are emailed when an order is confirmed or cancelled, and told if the payment was refunded. One email per order and kind; retried while the mail server is down.
+  - The Engine asks for the email as the last step of each order (`customer_notified`).
+  - Mailpit test inbox at <http://localhost:8025>. A real provider is a matter of `SMTP_*` settings (ADR-024).
+  - New settings `NOTIFICATIONS_DB_PASSWORD` and `NOTIFICATION_SERVICE_API_KEY`; run `uv run python scripts/create_env.py` to add them to `.env`.
+  - Fixed: the dashboard answered 502 after the Engine container was rebuilt, until the dashboard was restarted.
 - 2026-12-23: M10 Hardening and release:
   - End-to-end tests through the dashboard's address: an order completes within 5 seconds, a failed one is retried, and every program runs without administrator rights.
   - `scripts/seed_demo.py` adds demo customers and products; `scripts/measure_performance.py` measures the speed targets.

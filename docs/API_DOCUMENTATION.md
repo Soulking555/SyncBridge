@@ -231,6 +231,49 @@ POST /payments
 | `tok_no_webhook` | Succeeds but sends no webhook, to demonstrate reconciliation |
 | Any other `tok_` value | Declined, with `invalid_token` |
 
+## Notification Service
+
+Added in M11. Port 8006.
+
+| Method | Path | Callers | Purpose |
+|---|---|---|---|
+| POST | `/notifications` | integration-engine | Ask for an email to the customer; returns `202 pending` |
+| GET | `/notifications?order_id=` | integration-engine | The notifications of an order |
+
+```json
+POST /notifications
+{
+  "order_id": "uuid",
+  "customer_id": "uuid",
+  "kind": "order_cancelled",
+  "total_minor": 499800,
+  "currency": "INR",
+  "reason": "insufficient_stock",
+  "refunded": true
+}
+```
+
+```json
+202 Accepted
+{
+  "id": "uuid",
+  "order_id": "uuid",
+  "customer_id": "uuid",
+  "kind": "order_cancelled",
+  "status": "pending",
+  "attempts": 0,
+  "last_error": null,
+  "created_at": "2026-12-23T10:00:00Z",
+  "sent_at": null
+}
+```
+
+- `kind` is `order_confirmed` or `order_cancelled`. `reason` and `refunded` are only used for a cancellation.
+- Order and kind together are the idempotency key. Asking again returns `200` with the first notification, and sends nothing more.
+- The email is sent in the background, within about a second. If the mail server or the Customer Service does not answer, it is tried again after 5 s, 30 s, 2 min and 10 min, then given up (`exhausted`). An unknown customer is given up at once.
+- `status` is `pending`, `sent` or `exhausted`.
+- Unknown fields, such as an email address, are refused with `422`.
+
 ## Payment webhook
 
 `POST /api/v1/webhooks/payments` on the Engine. Authenticated by signature, not API key.

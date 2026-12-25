@@ -23,7 +23,10 @@ Open <http://localhost:5173> and sign in as `operator` with `OPERATOR_PASSWORD` 
 
 ![Demo order completed](images/demo-order.jpg)
 
-3. Press **Follow this order**. Each step is listed: payment requested, payment settled, order marked paid, stock deducted, order confirmed, customer synced.
+3. Press **Follow this order**. Each step is listed: payment requested, payment settled, order marked paid, stock deducted, order confirmed, customer synced, customer notified.
+4. Open the test inbox at <http://localhost:8025>. Asha's confirmation email is there. A declined or cancelled order sends an email too.
+
+![Emails in the test inbox](images/test-inbox.jpg)
 
 ## 2. An order that fails, then is fixed
 

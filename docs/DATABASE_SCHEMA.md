@@ -227,7 +227,7 @@ Current state of each step.
 
 Primary key: `(workflow_id, step)`.
 
-Steps: `payment_requested`, `payment_settled`, `order_marked_paid`, `stock_deducted`, `order_confirmed`, `customer_synced`. Compensation: `payment_refunded`, `order_cancelled`.
+Steps: `payment_requested`, `payment_settled`, `order_marked_paid`, `stock_deducted`, `order_confirmed`, `customer_synced`, `customer_notified`. Compensation: `payment_refunded`, `order_cancelled`, then `customer_notified`.
 
 ### `activity_log`
 
@@ -275,3 +275,27 @@ Indexes: `(workflow_id, id)`; `(created_at desc)`.
 Index: `(status, failed_at desc)`.
 
 Data retention is out of scope; old records are not deleted automatically.
+
+## notifications_db (PostgreSQL)
+
+Added in M11. Created by `infra/postgres/add-databases.sh`, which runs at every start, so that an existing data volume gets it too.
+
+### `notifications`
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid | Primary key; also the email's `Message-ID` |
+| `order_id`, `customer_id` | uuid | Required. Unique together with `kind`: one email per order and kind |
+| `kind` | varchar(32) | `order_confirmed` or `order_cancelled` |
+| `total_minor` | bigint | Paise |
+| `currency` | char(3) | Required |
+| `reason` | varchar(64) | Why an order was cancelled, such as `payment_declined` |
+| `refunded` | boolean | Whether the payment was given back |
+| `status` | varchar(16) | `pending`, `sent`, `exhausted` |
+| `attempts` | integer | Default 0 |
+| `next_attempt_at` | timestamptz | Null when finished. Moved ahead while sending, so no other copy sends it |
+| `last_error` | varchar(200) | Such as `Mail server answered 451` |
+| `correlation_id` | uuid | Required |
+| `created_at`, `sent_at` | timestamptz | `sent_at` may be null |
+
+Index: partial on `next_attempt_at` where `status = 'pending'`. No name or email address is stored: they are read from the Customer Service when the email is written.

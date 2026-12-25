@@ -85,7 +85,25 @@ def test_order_placed_from_the_dashboard_completes_within_5_seconds(operator, se
     assert time.monotonic() - started < 5
     detail = operator.get(f"{API}/workflows/{workflow(operator, order_id)['id']}").json()
     assert {step["status"] for step in detail["steps"]} == {"succeeded"}
-    assert len(detail["steps"]) == 6
+    assert len(detail["steps"]) == 7
+
+
+def emails_about(order_id: str) -> list[dict]:
+    """From the Mailpit test inbox."""
+    query = {"query": f"subject:{order_id[:8].upper()}"}
+    found = httpx2.get("http://127.0.0.1:58025/api/v1/search", params=query, timeout=10)
+    return found.json()["messages"]
+
+
+def test_customer_is_emailed_when_the_order_is_confirmed_or_cancelled(operator, seeded):
+    confirmed, declined = place(operator, "tok_success"), place(operator, "tok_declined")
+    wait_until(lambda: status(operator, confirmed) == "completed")
+    wait_until(lambda: status(operator, declined) == "cancelled")
+    [email] = wait_until(lambda: emails_about(confirmed))
+    assert email["To"][0]["Address"] == SEED_CUSTOMERS[0]["email"]
+    assert email["Subject"].endswith("is confirmed")
+    [email] = wait_until(lambda: emails_about(declined))
+    assert email["Subject"].endswith("was cancelled")
 
 
 def test_failed_order_is_retried_from_the_dashboard(stack, operator, seeded):
@@ -115,6 +133,8 @@ def test_every_program_runs_without_administrator_rights(stack):
         "engine-api",
         "engine-worker",
         "dashboard",
+        "notification-service",
+        "mailpit",
     )
     for program in programs:
         user = run_compose(stack, "exec", "-T", program, "id", "-u").stdout.strip()

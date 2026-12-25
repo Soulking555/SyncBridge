@@ -1,6 +1,6 @@
 # Tasks
 
-**Current milestone:** M10, Hardening and release. Built and verified; committed on owner request. All ten milestones are built.
+**Current milestone:** M11, Notification Service, added on owner request. Built and verified, not committed yet. M10 is committed and pushed (CI passed).
 **Last updated:** 2026-12-23
 
 | Status | Meaning |
@@ -187,3 +187,18 @@ Evidence is from 2026-12-23.
 | M10-4 | Seed data, demo script, screenshots | Completed | `scripts/seed_demo.py` (run twice: 8 added, then 0); `docs/DEMO.md` with 3 screenshots |
 | M10-5 | Fresh clone runs from the README | Completed | Cloned from GitHub into an empty folder (with these M10 changes added); `uv sync`, `create_env.py`, `docker compose up -d --build --wait`: all 11 containers healthy; seed added 8; signed in on the dashboard and an order completed in 1.9 s. Run under its own Compose project name so it could not touch the development data |
 | M10-6 | Final documentation | Completed | README, guide step 11, CHANGELOG, TESTING_STRATEGY |
+
+## M11: Notification Service
+
+Evidence is from 2026-12-23. Full run: `uv run python -m pytest --cov`, 587 passed, 94% coverage.
+
+| ID | Task | Status | Evidence or reason |
+|---|---|---|---|
+| M11-1 | Design and ADR | Completed | ADR-024; ROADMAP, ARCHITECTURE, API and schema docs |
+| M11-2 | Notification Service: store, send in the background, retry, give up | Completed | `services/notification-service/tests`: 13 rules tests and 9 tests against PostgreSQL, a stand-in mail server and Customer Service |
+| M11-3 | One email per order and kind | Completed | `test_repeated_request_sends_one_email`, `test_each_kind_is_sent_once_per_order` |
+| M11-4 | No personal data stored or logged | Completed | `test_no_personal_data_is_stored`; container test checks the logs |
+| M11-5 | Engine step `customer_notified` on both paths | Completed | Engine tests: success, declined, insufficient stock (refunded), worker stopped during the step, temporary and permanent failure |
+| M11-6 | Mailpit test inbox and database setup for existing installations | Completed | Development stack: all 13 containers healthy; `notifications_db` created on the existing volume |
+| M11-7 | Works on the real system | Completed | Browser: a confirmed and a declined order each produced one email in Mailpit. Mailpit stopped, order placed: order completed at once, email waited, then sent once on attempt 3. End-to-end test `test_customer_is_emailed_when_the_order_is_confirmed_or_cancelled` |
+| M11-8 | Dashboard reaches a rebuilt Engine | Completed | nginx looks the Engine up again; Engine recreated, dashboard answered at once |

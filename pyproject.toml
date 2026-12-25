@@ -6,7 +6,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = []
 
 [dependency-groups]
-dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common", "customer-service", "integration-engine", "inventory-service", "order-service", "payment-service"]
+dev = ["httpx2", "pytest", "pytest-cov", "ruff", "syncbridge-common", "customer-service", "integration-engine", "inventory-service", "notification-service", "order-service", "payment-service"]
 
 [tool.uv]
 package = false
@@ -18,6 +18,7 @@ members = ["libs/*", "services/*"]
 syncbridge-common = { workspace = true }
 customer-service = { workspace = true }
 integration-engine = { workspace = true }
+notification-service = { workspace = true }
 inventory-service = { workspace = true }
 order-service = { workspace = true }
 payment-service = { workspace = true }
@@ -32,7 +33,7 @@ addopts = "--import-mode=importlib --strict-markers"
 markers = ["infrastructure: starts real containers; needs Docker"]
 
 [tool.coverage.run]
-source = ["syncbridge_common", "customer_service", "integration_engine", "inventory_service", "order_service", "payment_service", "scripts"]
+source = ["syncbridge_common", "customer_service", "integration_engine", "inventory_service", "notification_service", "order_service", "payment_service", "scripts"]
 
 [tool.coverage.report]
 fail_under = 80

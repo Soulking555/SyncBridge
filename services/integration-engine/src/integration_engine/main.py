@@ -47,6 +47,7 @@ def build_app(settings: ApiSettings, transport: httpx2.AsyncBaseTransport | None
         customer=settings.customer_service_url,
         payment=settings.payment_service_url,
         inventory=settings.inventory_service_url,
+        notification=settings.notification_service_url,
     )
     limiter = SignInLimiter(
         settings.redis_url.get_secret_value(),

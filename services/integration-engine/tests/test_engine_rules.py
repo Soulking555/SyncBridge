@@ -34,6 +34,7 @@ OPERATOR_SETTINGS = {
     "customer_service_url": "http://127.0.0.1:1",
     "payment_service_url": "http://127.0.0.1:1",
     "inventory_service_url": "http://127.0.0.1:1",
+    "notification_service_url": "http://127.0.0.1:1",
     "redis_url": SecretStr("redis://:secret@127.0.0.1:1/0"),
     "secure_cookies": False,
 }
@@ -133,7 +134,9 @@ def deduct(answer):
         return answer
 
     async def run():
-        urls = dict.fromkeys(("order", "customer", "payment", "inventory"), "http://service")
+        urls = dict.fromkeys(
+            ("order", "customer", "payment", "inventory", "notification"), "http://service"
+        )
         async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as http:
             await ServiceClients(http, **urls).deduct_stock(ID, {"KB-001": 1})
 

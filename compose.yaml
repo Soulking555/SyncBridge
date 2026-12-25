@@ -4,7 +4,8 @@ name: syncbridge
 x-api-keys: &api-keys >-
   {"external-client": "${EXTERNAL_CLIENT_API_KEY:?Set EXTERNAL_CLIENT_API_KEY in .env}",
   "order-service": "${ORDER_SERVICE_API_KEY:?Set ORDER_SERVICE_API_KEY in .env}",
-  "integration-engine": "${INTEGRATION_ENGINE_API_KEY:?Set INTEGRATION_ENGINE_API_KEY in .env}"}
+  "integration-engine": "${INTEGRATION_ENGINE_API_KEY:?Set INTEGRATION_ENGINE_API_KEY in .env}",
+  "notification-service": "${NOTIFICATION_SERVICE_API_KEY:?Set NOTIFICATION_SERVICE_API_KEY in .env}"}
 
 services:
   postgres:
@@ -28,6 +29,19 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+
+  postgres-setup:
+    image: postgres:17-alpine
+    # Runs once per start, then stops. See the script.
+    command: ["sh", "/setup/add-databases.sh"]
+    environment:
+      POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?Set NOTIFICATIONS_DB_PASSWORD in .env}
+    volumes:
+      - ./infra/postgres/add-databases.sh:/setup/add-databases.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   mongo:
     image: mongo:8.0
@@ -201,6 +215,59 @@ services:
       retries: 10
       start_period: 20s
 
+  mailpit:
+    # A test inbox: it accepts every email and shows it at http://localhost:8025, but delivers
+    # nothing to real addresses. Emails are kept in memory, so a restart clears them.
+    image: axllent/mailpit:v1.35
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 1000
+    ports:
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://notifications_user:${NOTIFICATIONS_DB_PASSWORD}@postgres:5432/notifications_db
+      CUSTOMER_SERVICE_URL: http://customer-service:8002
+      SERVICE_API_KEY: ${NOTIFICATION_SERVICE_API_KEY}
+      API_KEYS: *api-keys
+      # Mailpit by default. A real provider needs its own values here (ADR-024).
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-orders@syncbridge.local}
+    ports:
+      - "127.0.0.1:${NOTIFICATION_SERVICE_HOST_PORT:-8006}:8006"
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8006/health/ready", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
   engine-api:
     build:
       context: .
@@ -224,6 +291,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-service:8002
       PAYMENT_SERVICE_URL: http://payment-service:8003
       INVENTORY_SERVICE_URL: http://inventory-service:8004
+      NOTIFICATION_SERVICE_URL: http://notification-service:8006
     ports:
       - "127.0.0.1:${ENGINE_API_HOST_PORT:-8005}:8005"
     depends_on:
@@ -257,6 +325,7 @@ services:
       CUSTOMER_SERVICE_URL: http://customer-service:8002
       PAYMENT_SERVICE_URL: http://payment-service:8003
       INVENTORY_SERVICE_URL: http://inventory-service:8004
+      NOTIFICATION_SERVICE_URL: http://notification-service:8006
       SERVICE_API_KEY: ${INTEGRATION_ENGINE_API_KEY}
       # Waits before a failed call is tried again, and before a missing payment result is asked for.
       RETRY_DELAYS_SECONDS: "${RETRY_DELAYS_SECONDS:-[5, 30, 120]}"
@@ -274,6 +343,8 @@ services:
       payment-service:
         condition: service_healthy
       inventory-service:
+        condition: service_healthy
+      notification-service:
         condition: service_healthy
     healthcheck:
       # The worker touches this file every 5 seconds while it is connected.

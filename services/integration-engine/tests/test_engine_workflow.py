@@ -47,6 +47,7 @@ STEPS = [
     "stock_deducted",
     "order_confirmed",
     "customer_synced",
+    "customer_notified",
 ]
 
 
@@ -88,6 +89,8 @@ class OtherServices:
         self.summaries: dict[str, dict] = {}
         self.refunded: set[str] = set()
         self.reasons: dict[str, str] = {}
+        self.notices: dict[tuple[str, str], dict] = {}
+        """Notifications asked for, by order and kind."""
         self.known_payment: dict | None = None
         """What Payment answers when asked about an order."""
 
@@ -96,7 +99,13 @@ class OtherServices:
         body = json.loads(request.content) if request.content else {}
         if answer := self.answer_operator_api(request, path, body):
             return answer
-        name = {"payments": "pay", "stock-deductions": "deduct", "customers": "sync"}.get(path[0])
+        names = {
+            "payments": "pay",
+            "stock-deductions": "deduct",
+            "customers": "sync",
+            "notifications": "notify",
+        }
+        name = names.get(path[0])
         name = name or body.get("status", "read")
         if path[-1] == "refund":
             name = "refund"
@@ -125,6 +134,10 @@ class OtherServices:
         if name == "sync":
             self.summaries[path[3]] = body
             return httpx2.Response(200, json={})
+        if name == "notify":
+            is_new = (body["order_id"], body["kind"]) not in self.notices
+            self.notices.setdefault((body["order_id"], body["kind"]), body)
+            return httpx2.Response(202 if is_new else 200, json={"status": "pending"})
         order_id = path[1]
         if name != "read":
             self.status[order_id] = name
@@ -298,6 +311,7 @@ def settings(database_url, vhost_url) -> WorkerSettings:
         customer_service_url="http://customers",
         payment_service_url="http://payments",
         inventory_service_url="http://inventory",
+        notification_service_url="http://notifications",
         retry_seconds=0.1,
         retry_delays_seconds=RETRY_DELAYS,
         reconcile_every_seconds=0.1,
@@ -324,6 +338,7 @@ def api(database_url, vhost_url, broker, others, redis_url):
         customer_service_url="http://customers",
         payment_service_url="http://payments",
         inventory_service_url="http://inventory",
+        notification_service_url="http://notifications",
         redis_url=SecretStr(redis_url),
     )
     transport = httpx2.MockTransport(others)
@@ -435,7 +450,17 @@ def test_order_goes_through_every_step(
         "deduct",
         "confirmed",
         "sync",
+        "notify",
     ]
+    assert others.notices == {
+        (order_id, "order_confirmed"): {
+            "order_id": order_id,
+            "customer_id": CUSTOMER,
+            "kind": "order_confirmed",
+            "total_minor": 499800,
+            "currency": "INR",
+        }
+    }
     assert others.summaries == {
         order_id: {
             "total_minor": 499800,
@@ -465,6 +490,7 @@ def test_every_event_twice_has_no_extra_effect(
     assert workflow() == ("completed", None, None)
     assert run_sql(database_url, "SELECT count(*) FROM workflows") == [(1,)]
     assert len(others.payments) == len(others.deducted) == len(others.summaries) == 1
+    assert len(others.notices) == 1
     assert failures() == []
 
 
@@ -481,7 +507,7 @@ def test_result_may_arrive_before_the_payment_request_has_returned(
     assert workflow() == ("completed", None, None)
 
 
-@pytest.mark.parametrize("stopped_during", ["pay", "paid", "deduct", "confirmed", "sync"])
+@pytest.mark.parametrize("stopped_during", ["pay", "paid", "deduct", "confirmed", "sync", "notify"])
 def test_worker_stopped_during_a_step_resumes_after_restart(
     settings, broker, others, workflow, order_id, stopped_during, failures
 ):
@@ -544,8 +570,20 @@ def test_declined_payment_cancels_the_order(
     wait_until(lambda: workflow() == undone("payment_declined"))
     broker.send(*event)
     time.sleep(0.3)
-    assert set(others.calls) == {"pay", "cancelled"}  # No refund: nothing was paid.
+    # No refund: nothing was paid.
+    assert set(others.calls) == {"pay", "cancelled", "read", "notify"}
     assert others.reasons == {order_id: "payment_declined"}
+    assert others.notices == {
+        (order_id, "order_cancelled"): {
+            "order_id": order_id,
+            "customer_id": CUSTOMER,
+            "kind": "order_cancelled",
+            "total_minor": 499800,
+            "currency": "INR",
+            "reason": "payment_declined",
+            "refunded": False,
+        }
+    }
     assert steps(database_url)["order_cancelled"][0] == "succeeded"
     assert run_sql(database_url, "SELECT count(finished_at) FROM workflows") == [(1,)]
     assert failures() == []
@@ -571,10 +609,13 @@ def test_insufficient_stock_refunds_and_cancels_the_order(
     assert others.reasons == {order_id: "insufficient_stock"}
     assert "confirmed" not in others.calls
     assert others.calls.index("refund") < others.calls.index("cancelled")
+    assert others.calls.index("cancelled") < others.calls.index("notify")
+    notice = others.notices[(order_id, "order_cancelled")]
+    assert (notice["reason"], notice["refunded"]) == ("insufficient_stock", True)
     assert failures() == []
 
 
-@pytest.mark.parametrize("stopped_during", ["refund", "cancelled"])
+@pytest.mark.parametrize("stopped_during", ["refund", "cancelled", "notify"])
 def test_worker_stopped_while_undoing_an_order_finishes_after_restart(
     settings, broker, others, workflow, order_id, failures, stopped_during
 ):
@@ -596,6 +637,7 @@ def test_worker_stopped_while_undoing_an_order_finishes_after_restart(
     with Worker(settings, others):
         wait_until(lambda: workflow() == undone("insufficient_stock"))
     assert len(others.refunded) == 1
+    assert len(others.notices) == 1
     assert failures() == []
 
 
@@ -618,7 +660,9 @@ def test_order_that_cannot_be_undone_keeps_its_reason(
 # Calls that fail
 
 
-@pytest.mark.parametrize("failing", ["pay", "paid", "deduct", "confirmed", "sync", "refund"])
+@pytest.mark.parametrize(
+    "failing", ["pay", "paid", "deduct", "confirmed", "sync", "notify", "refund"]
+)
 def test_temporary_failure_is_tried_again_until_the_order_finishes(
     worker, broker, others, workflow, order_id, database_url, failures, failing
 ):
@@ -650,7 +694,7 @@ def test_temporary_failure_is_tried_again_until_the_order_finishes(
 @pytest.mark.parametrize(
     ("status", "attempts"), [(503, 4), (429, 4), (422, 1)], ids=["outage", "busy", "refused"]
 )
-@pytest.mark.parametrize("failing", ["pay", "deduct", "sync"])
+@pytest.mark.parametrize("failing", ["pay", "deduct", "sync", "notify"])
 def test_permanent_failure_is_recorded_and_stops_the_order(
     worker, broker, others, workflow, order_id, database_url, failures, failing, status, attempts
 ):
@@ -662,7 +706,12 @@ def test_permanent_failure_is_recorded_and_stops_the_order(
     wait_until(lambda: workflow() == ("failed", "step_failed", "in_progress"))
     [(body, queue, error, tried, recorded_order)] = failures()
     assert json.loads(body)["data"]["order_id"] == recorded_order == order_id
-    names = {"pay": "order-created", "deduct": "payment-events", "sync": "customer-sync"}
+    names = {
+        "pay": "order-created",
+        "deduct": "payment-events",
+        "sync": "customer-sync",
+        "notify": "customer-sync",
+    }
     assert queue == f"integration.{names[failing]}"
     assert str(status) in error
     assert "Private" not in error
@@ -1099,6 +1148,7 @@ def test_service_health_is_reported(operator, worker, others):
         "customer-service": "up",
         "payment-service": "up",
         "inventory-service": "down",
+        "notification-service": "up",
         "engine-worker": "up",
         "postgresql": "up",
         "rabbitmq": "up",

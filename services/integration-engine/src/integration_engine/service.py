@@ -19,6 +19,7 @@ from integration_engine.models import (
     CannotProcess,
     InsufficientStock,
     NewPayment,
+    Notice,
     OrderDetails,
     PaymentState,
     ServiceCallFailed,
@@ -56,6 +57,7 @@ class Services(Protocol):
     async def save_order_summary(
         self, customer_id: str, order_id: str, total_minor: int, currency: str, confirmed_at: str
     ) -> None: ...
+    async def notify_customer(self, notice: Notice) -> None: ...
 
 
 class StepNotNeeded(Exception):
@@ -70,6 +72,9 @@ def needs(workflow: Workflow, step: Step) -> bool:
     """A duplicate message may find that another one has already moved the order on."""
     if step in UNDO_STEPS:
         return workflow.status == "compensating"
+    if step == "customer_notified":
+        # The last step on both paths: after the customer sync, or after cancelling.
+        return is_active(workflow) or workflow.status in ("compensating", "completed")
     # A completed order may still have an interrupted step to finish.
     return is_active(workflow) or workflow.status == "completed"
 
@@ -263,16 +268,35 @@ class OrderWorkflow:
                 is_last_attempt,
             )
 
+        if done.get("order_cancelled") != "succeeded":
+            await self._run(
+                workflow,
+                "order_cancelled",
+                "order-service",
+                lambda: self.services.cancel_order(workflow.order_id, workflow.outcome_reason),
+                is_last_attempt,
+            )
+
+        async def notify() -> None:
+            order = await self.services.get_order(workflow.order_id)
+            await self.services.notify_customer(
+                Notice(
+                    workflow.order_id,
+                    workflow.customer_id,
+                    "order_cancelled",
+                    order.total_minor,
+                    order.currency,
+                    workflow.outcome_reason,
+                    # The money is always given back before an order that was paid is cancelled.
+                    refunded=done["payment_settled"] == "succeeded",
+                )
+            )
+
         async def finish(repository: Any, _: None, now: datetime) -> None:
             await repository.change(workflow.id, now, status="cancelled", finished_at=now)
 
         await self._run(
-            workflow,
-            "order_cancelled",
-            "order-service",
-            lambda: self.services.cancel_order(workflow.order_id, workflow.outcome_reason),
-            is_last_attempt,
-            finish,
+            workflow, "customer_notified", "notification-service", notify, is_last_attempt, finish
         )
 
     async def _sync_customer(self, order: OrderConfirmed, is_last_attempt: bool) -> None:
@@ -285,20 +309,34 @@ class OrderWorkflow:
             log_repeat(workflow, "order.confirmed")
             return
 
+        async with self.database.transaction() as repository:
+            done = await repository.get_steps(workflow.id)
+        if done.get("customer_synced") != "succeeded":
+            await self._run(
+                workflow,
+                "customer_synced",
+                "customer-service",
+                lambda: self.services.save_order_summary(
+                    workflow.customer_id,
+                    order_id,
+                    order.total_minor,
+                    order.currency,
+                    order.confirmed_at.isoformat(),
+                ),
+                is_last_attempt,
+            )
+
         async def complete(repository: Any, _: None, now: datetime) -> None:
             await repository.change(workflow.id, now, status="completed", finished_at=now)
 
+        notice = Notice(
+            order_id, workflow.customer_id, "order_confirmed", order.total_minor, order.currency
+        )
         await self._run(
             workflow,
-            "customer_synced",
-            "customer-service",
-            lambda: self.services.save_order_summary(
-                workflow.customer_id,
-                order_id,
-                order.total_minor,
-                order.currency,
-                order.confirmed_at.isoformat(),
-            ),
+            "customer_notified",
+            "notification-service",
+            lambda: self.services.notify_customer(notice),
             is_last_attempt,
             complete,
         )

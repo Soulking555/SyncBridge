@@ -276,4 +276,21 @@ Exact versions are chosen and locked in the milestone that first needs each libr
 | A 401 from any call shows the sign-in page | The session lasts an hour, and may end while a page is open |
 | The demo form keeps its `Idempotency-Key` until the order is placed or changed | Pressing the button again after an error cannot place the order twice |
 | Strict Content Security Policy: the page may load only its own files | A script injected into the page could not load or send anything elsewhere |
+| nginx looks up the Engine's address again every 10 seconds (`resolver` with the address in a variable). Added in M11 | Otherwise a rebuilt Engine container gets a new address and the dashboard answers 502 until it is restarted |
 | Behind the dashboard, failed sign-ins all count for one address, the web server's | Acceptable with one operator. Passing on the browser's address would need the Engine to trust a header |
+
+## ADR-024: Notification Service
+
+**Status:** Accepted, 2026-12-23. Added on the owner's request after M10, as a prototype.
+
+| Decision | Why |
+|---|---|
+| The Engine asks for each email by REST, as the last step of an order: after the customer sync, or after cancelling | The Engine orchestrates (ADR-002). As a step, an email gets the Engine's retries, failed messages, operator retry and dashboard view without new code. The step is still started by the RabbitMQ events `order.confirmed` and `payment.*` |
+| The service stores the request, answers `202`, and sends in the background with its own retries (5 s, 30 s, 2 min, 10 min) | The same pattern as the Payment Service's webhooks. A mail server outage does not hold up or fail orders; emails wait in the database |
+| Order and kind are the durable key; the notification ID is the email's `Message-ID` | A repeated request sends nothing more. If the service stops after sending but before recording it, the email is sent again with the same `Message-ID`, which mail programs recognise. Delivery is at least once, as elsewhere |
+| The customer's name and email address are read from the Customer Service when the email is written, never stored, logged or sent in events | SEC-10. The service gets its own API key, `NOTIFICATION_SERVICE_API_KEY` |
+| Plain SMTP with Python's standard library; no new dependency | Every email provider accepts SMTP |
+| Mailpit (`axllent/mailpit`) as the test inbox, running as a normal user | Shows every email in the browser and delivers nothing to real addresses. Emails are kept in memory |
+| A real provider is set in `.env` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` and `MAIL_FROM`. None is chosen | The owner asked for a simulation. A real provider also needs a verified sender domain |
+| A one-time `postgres-setup` container creates `notifications_db` if it is missing, at every start | `init.sh` runs only on an empty data volume, so existing installations would never get the new database |
+| A cancellation email is sent after the order is cancelled; it says whether the payment was refunded | The customer is told only what has already happened |
